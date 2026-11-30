@@ -207,12 +207,15 @@ forgetting não é equivalente a adaptação a drift.
 **Comentário:** RAM, SO, CPU, condições de execução e o que entra nas medições de energia.
 **O que foi feito:** verificado no Pi e escrito no artigo:
 - Raspberry Pi 5 com 8 GB, BCM2712 4× Cortex-A76 até 2,4 GHz;
-- Raspberry Pi OS 64-bit (Debian 13, kernel 6.12), governor `ondemand`, arrefecimento passivo, sem
-  outra carga;
+- Raspberry Pi OS 64-bit (imagem de 2025-12-04, Debian 13, kernel 6.12.75), governor `ondemand`
+  (frequência dinâmica 1,5–2,4 GHz), ventoinha PWM ligada ao conector do Pi com o controlo de fábrica,
+  sem outra carga;
 - Python 3.13.5, NumPy 2.4.4, pandas 3.0.2, scikit-learn 1.8.0;
 - benchmarks fixados ao núcleo 3; CPU entre 53 e 61 °C, sem throttling (`vcgencmd get_throttled` = 0x0);
 - o FNB58 está entre a fonte de 5,1 V e a entrada USB-C do Pi, por isso mede a placa inteira (SoC,
-  memória, PMIC, rede); o nó de sensores não estava ligado durante a campanha.
+  memória, PMIC, rede e a ventoinha do Pi); o nó de sensores não estava ligado durante a campanha;
+- os resultados vêm da repetição (replay) no Pi dos registos gravados, para todas as estratégias
+  processarem os mesmos dados; isto ficou dito em III-A.
 
 **Onde:** III-A (Edge Computing Node e Observability Node). **Falta:** nada.
 

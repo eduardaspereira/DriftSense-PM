@@ -1,0 +1,25 @@
+Sabes qual é a versão exata do Raspberry Pi OS e do Python que utilizámos?
+
+O CPU estava configurado para 2.4 GHz ou utilizava frequência dinâmica?
+
+O Raspberry Pi tinha algum sistema de arrefecimento?
+
+O FNIRSI/FNB58 media exclusivamente a alimentação do Raspberry Pi ou também alimentava outros componentes?
+
+O Arduino, a Nicla Sense ME, a ventoinha e o motor tinham fontes de alimentação independentes?
+
+Portanto, os valores de energia apresentados no paper correspondem apenas ao Raspberry Pi ou incluem mais algum componente?
+
+Relativamente à arquitetura e aos fluxos:
+
+A sequência de aquisição é Nicla Sense ME → Arduino Portenta C33 → Raspberry Pi 5?
+
+Todo o processamento, incluindo feature extraction, OC-SVM, DET1/DET2 e adaptação, é executado no Raspberry Pi?
+
+Confirmas que A1 é o Periodic Global Retraining (a cada 50 janelas) e A2 é o Event-Triggered Localized Refitting (com as 20 observações mais recentes)?
+
+Quando um alarme DET1 ou DET2 é ativado, A2 atualiza o StandardScaler e o OC-SVM?
+
+Os resultados e alarmes são enviados para uma base de dados no Raspberry Pi? E como funciona a ligação ao dashboard?
+
+Os dados do FNIRSI também são enviados para essa base de dados ou são tratados separadamente?
