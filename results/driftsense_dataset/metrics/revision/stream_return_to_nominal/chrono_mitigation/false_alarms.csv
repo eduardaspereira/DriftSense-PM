@@ -1,0 +1,5 @@
+detector,segment,windows,hours,false_alarms,rate_per_h,rate_ci95_lo,rate_ci95_hi
+DET1,"D0_pre (nominal, unseen)",24,0.03658263305322129,1,27.335375191424195,0.6920717802749988,152.30296252413373
+DET1,"D0_post after shift (+20-window margin), all runs",252,0.3841176470588235,0,0.0,0.0,9.603514658489573
+DET2,"D0_pre (nominal, unseen)",24,0.03658263305322129,0,0.0,0.0,100.8369039141405
+DET2,"D0_post after shift (+20-window margin), all runs",252,0.3841176470588235,0,0.0,0.0,9.603514658489573

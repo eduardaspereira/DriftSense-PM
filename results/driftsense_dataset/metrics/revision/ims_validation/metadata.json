@@ -1,0 +1,42 @@
+{
+  "fs": 20480.0,
+  "bpfo_hz": 236.4,
+  "tol_hz": 4.0,
+  "env_band": [
+    1000.0,
+    9000.0
+  ],
+  "n_ref": 144,
+  "k_sd": 3.0,
+  "run": 6,
+  "onset_idx": 532,
+  "onset_time": "2004-02-16 03:12:39",
+  "n_snapshots": 984,
+  "params": {
+    "persistence": 10,
+    "alpha": 0.001,
+    "ks_window": 20,
+    "lockout": 50,
+    "a1_interval": 50,
+    "buffer": 20,
+    "anchor_k": 20,
+    "gate_tau": 0.8
+  },
+  "features": [
+    "AccX_Mean",
+    "AccX_Std",
+    "AccX_RMS",
+    "AccX_Min",
+    "AccX_Max",
+    "AccX_P2P",
+    "AccX_Skew",
+    "AccX_Kurt",
+    "AccX_Crest",
+    "AccX_PeakFreq",
+    "AccX_E0_1k",
+    "AccX_E1_5k",
+    "AccX_E5_10k"
+  ],
+  "python": "3.13.5",
+  "sklearn": "1.8.0"
+}

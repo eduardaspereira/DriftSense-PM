@@ -1,0 +1,18 @@
+# DriftSense-PdM — environment used for the revised results (Raspberry Pi 5, Debian 13, Python 3.13.5)
+# Analysis
+numpy==2.4.4
+pandas==3.0.2
+scipy==1.17.1
+scikit-learn==1.8.0
+joblib==1.5.3
+PyYAML==6.0.3
+river==0.25.0
+# Plots
+matplotlib==3.10.9
+seaborn==0.13.2
+# Hardware / acquisition (edge node, sensing node, FNB58 power meter)
+psutil==7.2.2
+pyserial==3.5
+pyusb==1.3.1
+gpiozero==2.0.1
+colorama==0.4.6

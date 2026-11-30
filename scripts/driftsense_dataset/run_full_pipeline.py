@@ -159,7 +159,7 @@ def main():
     
     # Stage 3: Factorial Evaluation
     success = orchestrator.run_command(
-        f'"{sys.executable}" master_script.py',
+        f'"{sys.executable}" master_script.py --output full_factorial_results.csv',
         "Full Factorial Evaluation (54×5=270 configs)",
         3
     )

@@ -66,6 +66,10 @@ class FNIRSIPowerMeter:
         self.energy_accumulated = 0.0
         self.capacity_accumulated = 0.0
         self.sample_count = 0
+        self.read_errors = 0        # leituras falhadas (antes silenciosas)
+        self.non_data_packets = 0
+        self.last_error = None
+        self.reconnects = 0
         self.sps = 100  # Samples per second
         self.time_interval = 1.0 / self.sps
         self.os_name = platform.system()
@@ -84,13 +88,18 @@ class FNIRSIPowerMeter:
         device_type = "FNB58/FNB48S" if self.is_fnb58_or_fnb48s else "FNB48/C1"
         print(f"Dispositivo {device_type} encontrado")
         
-        # Em Windows, não é necessário desanexar kernel driver
-        # Mas em Linux/Mac, podemos tentar se necessário
-        if self.os_name in ["Linux", "Darwin"]:
-            self._try_detach_kernel_driver()
-        
+        # Ordem importa (igual ao fnirsi_logger de referência):
+        # reset -> desanexar kernel driver -> set_configuration.
+        # Antes o reset vinha DEPOIS do detach; em Linux o reset faz o usbhid
+        # voltar a agarrar a interface e todas as leituras falham (0 amostras).
         try:
             self.device.reset()
+        except usb.core.USBError:
+            pass
+        if self.os_name in ["Linux", "Darwin"]:
+            self._try_detach_kernel_driver()
+
+        try:
             self.device.set_configuration()
         except usb.core.USBError as e:
             if "Resource busy" in str(e):
@@ -131,8 +140,10 @@ class FNIRSIPowerMeter:
             raise RuntimeError("Endpoints USB não encontrados")
         
         self._request_data()
-        self.start_time = time.time()
-        self.last_refresh = self.start_time
+        time.sleep(0.1)  # como no logger de referência
+        if self.start_time is None:  # numa reconexão mantém a origem temporal
+            self.start_time = time.time()
+        self.last_refresh = time.time()
         print(f"Comunicação iniciada ({self.os_name}). Começando captura de dados...")
     
     def _try_detach_kernel_driver(self):
@@ -181,11 +192,16 @@ class FNIRSIPowerMeter:
         try:
             data = self.ep_in.read(size_or_buffer=64, timeout=5000)
         except usb.core.USBTimeoutError:
+            self.read_errors += 1
+            self.last_error = "timeout (5 s sem pacotes)"
             return None
-        except usb.core.USBError:
+        except usb.core.USBError as e:
+            self.read_errors += 1
+            self.last_error = str(e)
             return None
-        
+
         if data[1] != 0x04:  # Apenas data packets
+            self.non_data_packets += 1
             return None
         
         samples = []
@@ -243,12 +259,23 @@ class FNIRSIPowerMeter:
                 pass
     
     def disconnect(self):
-        """Desligar o dispositivo"""
+        """Libertar o dispositivo SEM reset.
+
+        O reset à saída deixava o FNB58 num estado em que a sessão seguinte
+        recebia 0 amostras (o logger de referência também não faz reset).
+        """
         if self.device:
             try:
-                self.device.reset()
-            except:
+                usb.util.dispose_resources(self.device)
+            except Exception:
                 pass
+
+    def reconnect(self):
+        """Voltar a ligar mantendo os acumuladores (energia, nº amostras)."""
+        self.disconnect()
+        time.sleep(0.5)
+        self.connect()
+        self.reconnects += 1
 
 
 def save_to_csv(samples, output_file):
@@ -280,6 +307,7 @@ def print_statistics(meter: FNIRSIPowerMeter):
     print(f"Duração: {meter.sample_count / meter.sps / 60:.1f} min")
     print(f"Energia acumulada: {meter.energy_accumulated:.2f} Ws = {meter.energy_accumulated/3600:.3f} Wh")
     print(f"Capacidade acumulada: {meter.capacity_accumulated:.2f} As")
+    print(f"Reconexões: {meter.reconnects} | leituras falhadas: {meter.read_errors}")
     print("=" * 70 + "\n")
 
 
@@ -319,6 +347,7 @@ def main():
         
         start_time = time.time()
         last_write_time = start_time
+        last_sample_time = start_time
         batch_samples = []
         
         print(f"Intervalo de escrita: {args.interval}s")
@@ -348,16 +377,34 @@ def main():
                         batch_samples = []
                         last_write_time = time.time()
                 
-                meter.keep_alive()
-                time.sleep(0.01)
+                if samples:
+                    last_sample_time = time.time()
+                elif time.time() - last_sample_time > 3:
+                    # Watchdog: o medidor deixou de enviar -> reconectar
+                    print(f"AVISO: sem amostras há {time.time() - last_sample_time:.0f} s "
+                          f"| erros={meter.read_errors} | último erro: {meter.last_error} "
+                          f"| a reconectar...")
+                    if batch_samples:
+                        save_to_csv(batch_samples, args.output)
+                        batch_samples = []
+                    try:
+                        meter.reconnect()
+                        print(f"   reconectado (reconexões: {meter.reconnects})")
+                    except Exception as e:
+                        print(f"   reconexão falhou: {e}")
+                        time.sleep(1)
+                    last_sample_time = time.time()
+
+                meter.keep_alive()  # sem sleep: a leitura já bloqueia até chegar um pacote
                 
             except KeyboardInterrupt:
                 print("\n\nCaptura interrompida pelo utilizador")
                 break
             except usb.core.USBError as e:
-                print(f"Erro USB: {e}")
-                print("   Verifique a ligação do power meter e tente novamente")
-                break
+                # Não desistir: o watchdog acima reconecta ao fim de 3 s
+                print(f"Erro USB: {e} (o watchdog vai tentar reconectar)")
+                meter.last_error = str(e)
+                time.sleep(0.2)
             except Exception as e:
                 print(f"Erro: {e}")
                 break

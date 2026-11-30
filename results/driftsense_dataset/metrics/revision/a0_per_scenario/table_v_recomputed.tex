@@ -1,0 +1,14 @@
+% Table V recomputed: positive class = shifted regime; test = D0 held-out (24) + Dk (119)
+\begin{tabular}{lrrrrrrr}
+\toprule
+scenario & n_nominal & n_shift & precision & recall & specificity & f1_shift & weighted_f1 \\
+\midrule
+D0 (held-out only) & 24 & 0 & -- & -- & 0.417 & -- & -- \\
+D0 held-out + D1 & 24 & 119 & 0.895 & 1.000 & 0.417 & 0.944 & 0.885 \\
+D0 held-out + D2 & 24 & 119 & 0.891 & 0.966 & 0.417 & 0.927 & 0.860 \\
+D0 held-out + D3 & 24 & 119 & 0.800 & 0.471 & 0.417 & 0.593 & 0.528 \\
+D0 held-out + D4 & 24 & 119 & 0.895 & 1.000 & 0.417 & 0.944 & 0.885 \\
+D0 held-out + D5 & 24 & 119 & 0.893 & 0.983 & 0.417 & 0.936 & 0.872 \\
+Global (D0 held-out + D1..D5) & 24 & 595 & 0.974 & 0.884 & 0.417 & 0.927 & 0.898 \\
+\bottomrule
+\end{tabular}

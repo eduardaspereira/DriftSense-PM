@@ -1,0 +1,21 @@
+{
+  "finished": "2026-11-27T11:46:35",
+  "platform": "Linux-6.12.75+rpt-rpi-2712-aarch64-with-glibc2.41",
+  "python": "3.13.5",
+  "sklearn": "1.8.0",
+  "args": {
+    "processed_dir": "/home/user/projeto/DriftSense-PM/data/driftsense_dataset/processed",
+    "models_dir": "/home/user/projeto/DriftSense-PM/models/driftsense_dataset",
+    "out_dir": "/home/user/projeto/DriftSense-PM/results/driftsense_dataset/metrics/energy_campaign",
+    "rounds": 5,
+    "block": 30.0,
+    "idle": 20.0,
+    "idle_first": 60.0,
+    "cpu": 3,
+    "seed": 42,
+    "conditions": "INFER,A2_BUF20,A2_BUF139,A1_HIST139_mem,A1_HIST139_disk"
+  },
+  "governor": "ondemand",
+  "baseline_model": "OneClassSVM",
+  "n_d0": 119
+}

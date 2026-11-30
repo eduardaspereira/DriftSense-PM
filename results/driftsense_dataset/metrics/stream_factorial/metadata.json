@@ -1,0 +1,54 @@
+{
+  "finished": "2026-11-27T14:30:15",
+  "elapsed_s": 62.6854346250002,
+  "platform": "Linux-6.12.75+rpt-rpi-2712-aarch64-with-glibc2.41",
+  "python": "3.13.5",
+  "sklearn": "1.8.0",
+  "numpy": "2.4.4",
+  "pandas": "3.0.2",
+  "baseline_model": "OneClassSVM",
+  "n_hist": 119,
+  "scenarios": [
+    "D0_dataset_features.csv",
+    "D1_dataset_features.csv",
+    "D2_dataset_features.csv",
+    "D3_dataset_features.csv",
+    "D4_D1eD2_dataset_features.csv",
+    "D4_D2eD3_dataset_features.csv"
+  ],
+  "args": {
+    "processed_dir": "/home/user/projeto/DriftSense-PM/data/driftsense_dataset/processed",
+    "models_dir": "/home/user/projeto/DriftSense-PM/models/driftsense_dataset",
+    "out_dir": "/home/user/projeto/DriftSense-PM/results/driftsense_dataset/metrics/stream_factorial",
+    "reps": 5,
+    "persistence": 10,
+    "alpha_ks": 0.001,
+    "ks_window": 20,
+    "a1_interval": 50,
+    "buffer_size": 20,
+    "stability": 5,
+    "nu": 0.05,
+    "gamma": "auto",
+    "cpu": 3
+  },
+  "config_file": "/home/user/projeto/DriftSense-PM/configs/driftsense_config.yaml",
+  "strategies": {
+    "A0": null,
+    "A1": [
+      "periodic",
+      "HIST+BUF"
+    ],
+    "A1-buf": [
+      "periodic",
+      "BUF"
+    ],
+    "A2": [
+      "detect",
+      "BUF"
+    ],
+    "A2-hist": [
+      "detect",
+      "HIST+BUF"
+    ]
+  }
+}

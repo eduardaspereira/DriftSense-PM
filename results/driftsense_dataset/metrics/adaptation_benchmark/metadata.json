@@ -1,0 +1,41 @@
+{
+  "started": "2026-11-27T10:04:44",
+  "platform": "Linux-6.12.75+rpt-rpi-2712-aarch64-with-glibc2.41",
+  "machine": "aarch64",
+  "python": "3.13.5",
+  "numpy": "2.4.4",
+  "pandas": "3.0.2",
+  "sklearn": "1.8.0",
+  "cpu_model": "Raspberry Pi 5 Model B Rev 1.0\u0000",
+  "governor": "ondemand",
+  "cur_freq_khz": "2400000",
+  "cpu_affinity": 3,
+  "temp_start_c": 53.45,
+  "throttled_start": "throttled=0x0",
+  "omp_num_threads": "1",
+  "args": {
+    "processed_dir": "/home/user/projeto/DriftSense-PM/data/driftsense_dataset/processed",
+    "out_dir": "/home/user/projeto/DriftSense-PM/results/driftsense_dataset/metrics/adaptation_benchmark",
+    "sizes": "20,40,70,100,139",
+    "buffer_size": 20,
+    "reps": 200,
+    "warmup": 10,
+    "seed": 42,
+    "cpu": 3,
+    "nu": 0.05,
+    "gamma": "auto"
+  },
+  "n_d0": 119,
+  "drift_files": [
+    "D1_dataset_features.csv",
+    "D2_dataset_features.csv",
+    "D3_dataset_features.csv",
+    "D4_D1eD2_dataset_features.csv",
+    "D4_D2eD3_dataset_features.csv"
+  ],
+  "n_features": 26,
+  "bench_duration_s": 14.142342382000152,
+  "max_rss_mib": 185.859375,
+  "temp_end_c": 57.3,
+  "throttled_end": "throttled=0x0"
+}

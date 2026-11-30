@@ -1,0 +1,22 @@
+{
+  "started": "2026-11-27T16:15:18",
+  "platform": "Linux-6.12.75+rpt-rpi-2712-aarch64-with-glibc2.41",
+  "python": "3.13.5",
+  "sklearn": "1.8.0",
+  "args": {
+    "cmd": "features",
+    "seeds": 30,
+    "persistence": 10,
+    "alpha": 0.001,
+    "ks_window": 20,
+    "lockout": 50,
+    "a1_interval": 50,
+    "buffer": 20,
+    "nu": 0.05,
+    "gamma": "auto",
+    "anchor_k": 20,
+    "gate_tau": 0.8,
+    "mitigation": false,
+    "nominal_split": "chrono"
+  }
+}

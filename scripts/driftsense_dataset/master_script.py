@@ -27,11 +27,15 @@ warnings.filterwarnings('ignore')
 # --- 0. PARAMETROS CLI ---
 parser = argparse.ArgumentParser(description='DriftSense-PM: Full Factorial Evaluation')
 parser.add_argument('--repetitions', type=int, default=None, help='Number of repetitions (overrides config.yaml)')
+parser.add_argument('--output', default='full_factorial_results_rerun.csv',
+                    help='Output file name in results_dir. The default does NOT overwrite '
+                         'full_factorial_results.csv (results of the original campaign).')
 args = parser.parse_args()
 
 # --- 1. CARREGAR CONFIGURAÇÕES ---
 try:
-    with open('../configs/driftsense_dataset/config.yaml', 'r') as file:
+    _cfg = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../configs/driftsense_config.yaml')
+    with open(_cfg, 'r') as file:
         config = yaml.safe_load(file)
 except FileNotFoundError:
     print("Erro: Ficheiro config.yaml não encontrado.")
@@ -189,7 +193,9 @@ print("MATRIZ DE RESULTADOS FINAIS (Deteção + Adaptação)")
 print("="*80)
 print(df_res.to_string(index=False))
 
-output_path = os.path.join(RESULTS_DIR, 'full_factorial_results.csv')
+output_path = os.path.join(RESULTS_DIR, args.output)
+if os.path.basename(output_path) == 'full_factorial_results.csv' and os.path.exists(output_path):
+    print("Aviso: a sobrescrever full_factorial_results.csv (resultados da campanha original).")
 df_res.to_csv(output_path, index=False)
 
 print("\n" + "="*80)

@@ -1,0 +1,8 @@
+,0
+n_samples,143156.0
+wall_duration_s,1457.9665699005127
+effective_fs_hz,98.18880827272228
+max_gap_s,26.560123205184937
+n_gaps_gt_100ms,1.0
+voltage_mean_v,5.128920053019083
+voltage_std_v,0.0027651242003009966

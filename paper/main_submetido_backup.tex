@@ -1,0 +1,472 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+
+
+% --- 1. Essential and Math Packages ---
+\usepackage{cite}
+\usepackage{amsmath,amssymb,amsfonts}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{makecell}
+
+% --- 2. Tables and Figures ---
+\usepackage{graphicx}
+\usepackage{float}
+\usepackage{booktabs}
+\usepackage{tabularx}
+
+% --- 3. Symbols and Icons ---
+\usepackage{wasysym}
+\usepackage{fontawesome}
+
+% --- 4. Algorithms ---
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+
+% --- 5. Others (TikZ, Acronyms, Links) ---
+\usepackage[nolist]{acronym}
+\usepackage{url}
+\usepackage{tikz}
+\usetikzlibrary{arrows.meta, positioning, calc, shapes.geometric, fit, backgrounds}
+
+% --- 6. Custom Commands ---
+\newcommand{\Y}{\CIRCLE} % Filled large circle
+\newcommand{\N}{\Circle} % Empty large circle
+\def\BibTeX{{\rm B\kern-.05em{\sc i\kern-.025em b}\kern-.08em
+    T\kern-.1667em\lower.7ex\hbox{E}\kern-.125emX}}
+
+\begin{document}
+
+\title{DriftSense-PdM: Experimental Evaluation of Drift Detection and Model Adaptation Trade-offs at the Edge}   
+\author{\IEEEauthorblockN{Eduarda S. Pereira\textsuperscript{1}, Gonçalo S. Ferreira\textsuperscript{1}, Flávio de Oliveira Silva\textsuperscript{1}}
+\IEEEauthorblockA{
+\textsuperscript{1}University of Minho (UMinho), Braga, Portugal\\
+Emails: \{pg61516, pg61525\}@alunos.uminho.pt, flavio@di.uminho.pt}
+}
+
+\maketitle
+\input{acronym}
+% \author{\IEEEauthorblockN{Anonymous Authors}}
+
+% \author{\IEEEauthorblockN{Eduarda S. Pereira\textsuperscript{1}, Gonçalo S. Ferreira\textsuperscript{1}, Flávio de Oliveira Silva\textsuperscript{1}}
+% \IEEEauthorblockA{
+% \textsuperscript{1}University of Minho (UMinho), Braga, Portugal\\
+% Emails: \{pg61516, pg61525\}@alunos.uminho.pt, flavio@di.uminho.pt}
+% }
+
+% \maketitle
+% \input{acronym}
+
+\begin{abstract}
+This paper presents DriftSense-PdM, a hardware-in-the-loop condition-monitoring prototype comprising a Nicla Sense ME and Arduino Portenta C33 for sensing and acquisition, and a Raspberry Pi 5 for edge-side feature extraction, One-Class SVM inference, and adaptation. Two reported drift alarms are evaluated: a persistence rule applied to anomalous classifier outputs and a Kolmogorov--Smirnov (KS)-based distribution comparison. The six test scenarios include thermal and operating-regime changes and an explicitly synthetic bias-and-noise perturbation. In the reported latency measurements, localized refitting (A2) averages 13.56~ms versus 261.43~ms for periodic retraining (A1), a $19.3\times$ speedup. Reported campaign energies are 223.32~J (A0), 503.19~J (A1), and 223.73~J (A2); because campaign duration and measurement uncertainty are not reported, the incremental energy difference warrants cautious interpretation. The reported aggregate weighted F1 scores are 85.76\%, 58.10\%, and 32.78\% for A0, A1, and A2, respectively. These results characterize a performance trade-off in the prototype; aggregate scores alone do not establish catastrophic forgetting as its cause or demonstrate industrial readiness.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Predictive Maintenance, Edge Computing, Data Drift, Anomaly Detection, Industry 4.0.
+\end{IEEEkeywords}
+
+\section{Introduction}\label{sec:introduction}
+
+Predictive Maintenance (PdM) has assumed a central role in Industry 4.0 by leveraging continuous monitoring supported by Internet of Things (IoT) sensors to anticipate failures in industrial systems. Despite this progress, many PdM systems remain dependent on static Machine Learning (ML) models trained under the assumption of stationarity in the data-generating process. In industrial contexts, the joint distribution $P(X, y) = P(y \mid X)P(X)$ is subject to non-stationarities. In the literature, a change in the data distribution is broadly categorized into: (i)~\textit{concept drift}, where the conditional distribution between sensor features and target health states changes ($P_{t_0}(y \mid X) \neq P_{t_1}(y \mid X)$); and (ii)~\textit{data drift} (or covariate shift), where the marginal distribution of the input features varies over time ($P_{t_0}(X) \neq P_{t_1}(X)$) while the underlying fault mapping remains invariant. In rotating machinery, operational variations (e.g., changes in motor speed or mechanical load) and ambient environmental fluctuations induce substantial data drift in vibration statistics, which static anomaly detectors frequently conflate with operational faults, thereby increasing the rate of false alarms \cite{b2,b3}. In resource-constrained condition-monitoring deployments relying on unsupervised models calibrated solely on nominal baselines, detecting and adapting to these operational regime shifts ($\Delta P(X)$) without misclassifying benign operating points as anomalies is critical.
+
+In vibration monitoring applications, these changes can manifest as variations in signal statistics, operating regimes, or failure signatures, thereby compromising predictive reliability and increasing the rate of false alarms \cite{b2,b3}. In parallel, the continuous acquisition of high-frequency signals hinders the permanent transmission of raw data to centralized cloud infrastructures due to constraints in bandwidth, latency, and energy consumption. In this context, edge computing emerges as a suitable architectural solution by shifting processing closer to the sensory layer, enabling local decision-making with lower communication overhead \cite{b4,b6}.
+
+However, executing adaptive PdM at the edge introduces a fundamental challenge. When operational data drift or regime shifts occur ($\Delta P(X)$), preserving analytical performance requires model update or retraining mechanisms. Nonetheless, these mechanisms are highly demanding for resource-constrained edge devices with limited memory, energy, and thermal capacity. This problem translates into the well-known stability--plasticity dilemma: the model must adapt to new operational regimes without compromising previously acquired baseline knowledge, thereby preventing catastrophic forgetting \cite{b5,b9}.
+
+Although the literature proposes various continuous adaptation approaches for non-stationary environments, experimental evaluations that jointly quantify detection robustness, energy consumption, computational latency, and the effects of adaptation on resource-constrained hardware remain scarce \cite{b6,b11,b12}. This limitation is particularly relevant in real-world industrial scenarios, where the utility of a solution depends not only on its analytical accuracy but also on its operational viability.
+
+To address this gap, this paper presents \textit{DriftSense-PdM}, a distributed prototype for condition monitoring, drift-alarm evaluation, and model adaptation across sensing and edge-computing devices. It reports operational measurements of detection delay, adaptation latency, and energy consumption on the assembled testbed.
+Specifically, this work addresses the following research question: To what extent can computationally efficient edge adaptation strategies preserve anomaly detection quality under shifting operational conditions?
+The main contributions of this work are as follows:
+
+The scientific contributions of this work are threefold. First, we provide an integrated experimental characterization of the trade-off between computational adaptation overhead (latency and energy) and predictive quality degradation on resource-constrained edge hardware. Second, we present an empirical evaluation comparing output-persistence and statistical distribution drift-detection mechanisms under physical thermal and operational perturbations. Third, we demonstrate the operational limitations of unconstrained localized refitting in unsupervised anomaly detectors, highlighting the imperative for explicit validation gates and memory retention mechanisms in adaptive Edge AI systems.
+
+The remainder of this paper is organized as follows. Section~II reviews related work. Section~III describes the architecture, processing pipeline, adaptation logic, and test scenarios. Section~IV presents and discusses the reported results. Section~V summarizes the findings, limitations, and future work.
+
+
+\section{Related Work}\label{sec:related_work}
+
+The shift of analytical inference from the cloud to the edge has been widely studied in response to the latency, connectivity, and efficiency requirements of industrial IoT ecosystems. Nevertheless, the effectiveness of these architectures remains constrained by the non-stationary nature of operational data, which limits the utility of static models and motivates the development of explicit adaptation mechanisms over time \cite{b6}.
+
+\subsection{Drift Detection and Adaptation in Edge AI}
+
+The evolution of Tiny Machine Learning (TinyML) has enabled the execution of diagnostic models on microcontrollers and low-power embedded platforms. However, a substantial portion of the literature remains focused on optimizing static inference, while continuous adaptation in non-stationary operational environments presents additional computational and methodological challenges \cite{b7}. Several approaches have consequently been proposed to support model adaptation under changing data distributions, including incremental learning, drift-aware mechanisms, and dynamic model selection.
+
+Incremental training methods, such as \textit{Train++} \cite{b8}, enable local classifier updates on resource-constrained microcontrollers without requiring the complete training dataset to be simultaneously stored in memory. Its experimental evaluation considers multiple MCU boards and datasets, reporting training time, memory requirements, and predictive accuracy. Energy consumption is also estimated from the nominal current and voltage specifications of the devices combined with task execution time. Although this provides an indication of the computational energy requirements, it differs methodologically from direct power instrumentation during execution.
+
+In contrast, \textit{EdgeFD} \cite{b9} addresses data drift in industrial fault diagnosis through Drift-Aware Weight Consolidation (DAWC). Its approach combines confidence-based drift detection with parameter regularization based on the Fisher Information Matrix, aiming to preserve previously acquired knowledge while adapting to new operating conditions. The evaluation uses bearing fault diagnosis tasks under different load conditions and reports both Average Accuracy and Average Forgetting. However, although the proposed method targets edge deployments, its reported experimental evaluation uses an NVIDIA RTX 3090 GPU with PyTorch, rather than a resource-constrained embedded edge platform. Consequently, its evaluation does not provide direct physical energy measurements from an embedded deployment.
+
+Similarly, Wilson et al. \cite{b10} propose OMS-MAB, a multi-armed bandit-based strategy for dynamically selecting adaptive classifiers within a heterogeneous ensemble. Instead of continuously training and evaluating all ensemble members, the method selects a single adaptive learner while balancing predictive performance and computational requirements. Its evaluation across 20 benchmark datasets and nine algorithms focuses on predictive accuracy, execution time, and model size. Nevertheless, this benchmark-based evaluation differs from a physical hardware-in-the-loop assessment involving direct energy measurements under industrial operating conditions.
+
+Unlike these approaches, \textit{DriftSense-PdM} focuses on the integrated experimental characterization of drift detection and model adaptation within a physical condition-monitoring testbed. Rather than introducing a novel learning algorithm, this work evaluates two complementary drift-detection mechanisms, namely consecutive-outlier persistence and the Kolmogorov--Smirnov (KS) statistical test, alongside periodic global retraining and event-triggered localized refitting of a One-Class Support Vector Machine (OC-SVM). The evaluation jointly reports detection delays, adaptation latency, campaign-level energy consumption measured using a physical power meter, and predictive performance under controlled thermal, operational, and synthetic input perturbations. This system-level perspective provides empirical evidence of the computational advantages and predictive limitations associated with edge-side adaptation, complementing the algorithmic contributions of previous studies.
+
+
+\subsection{Energy Overhead and Methodological Gap}
+
+While recent literature in Edge AI addresses online model adaptation and hardware efficiency, their experimental objectives differ from the integrated evaluation pursued in this work. For instance, energy profiling studies in TinyML, such as TinyEP \cite{b11}, investigate the use of online learning to improve the accuracy and robustness of power-trace measurements on highly constrained devices. TinyEP incorporates online adaptation in the final layer of its measurement model, using feedback from an existing battery fuel-gauge integrated circuit to compensate for environmental changes and improve energy estimation accuracy. Its contribution therefore concerns the reliability of energy measurement rather than the characterization of the computational cost of predictive model adaptation.
+
+Similarly, Train++ \cite{b8} considers energy consumption associated with incremental model training on MCU platforms, using estimates derived from device current and voltage specifications and task execution times. EdgeFD \cite{b9} and OMS-MAB \cite{b10}, on the other hand, primarily investigate adaptation effectiveness and computational efficiency through predictive performance, execution-time, and model-size evaluations. These approaches provide relevant evidence regarding algorithmic adaptation and computational requirements, but their reported evaluations differ from a physical characterization combining directly measured energy consumption and predictive performance during edge-side adaptation.
+
+Furthermore, federated learning architectures \cite{b12} primarily address distributed data locality, collaborative model training, and multi-node aggregation. These objectives differ from the resource constraints and single-node adaptation mechanisms investigated in the present prototype.
+
+A further methodological distinction concerns the type of distributional change under investigation. In industrial condition monitoring, input data drift ($\Delta P(X)$), induced by benign operational regime shifts or ambient thermal fluctuations, must be distinguished from concept drift, in which the relationship between sensor features and health states changes ($P(y \mid X)$). The present study focuses on controlled input-distribution changes and operational transitions rather than verified changes in the fault-generating relationship. Moreover, evaluating model retention following a return to previously observed nominal operating conditions is necessary to establish whether adaptation compromises historical baseline performance.
+
+To address the identified methodological gap, \textit{DriftSense-PdM} integrates physical hardware-in-the-loop measurements of execution latency and campaign-level energy consumption with an evaluation of predictive performance across controlled thermal and operational perturbations. As summarized in Table~\ref{tab:related_work_comparison}, the selected studies address complementary aspects of incremental learning, drift-aware adaptation, dynamic model selection, and energy profiling. This work combines these evaluation dimensions within a physical edge-computing testbed, quantifying the computational costs and predictive trade-offs associated with different model adaptation policies.
+
+Importantly, the current prototype does not implement explicit forgetting mitigation, and its evaluation does not include a temporal return to the original nominal regime. Therefore, catastrophic forgetting remains a plausible explanation for the observed predictive degradation following adaptation, rather than a conclusively demonstrated mechanism. These limitations motivate the future investigation of validation gates and memory-retention strategies.
+
+\iffalse
+
+\begin{table}[htbp]
+\centering
+\caption{Summary of the state of the art in adaptive PdM at the edge}
+\label{tab:related_work_comparison}
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{@{}lccccc@{}}
+\toprule
+\textbf{Work} & \textbf{\makecell{Concept\\Drift}} & \textbf{\makecell{Edge\\Native}} & \textbf{\makecell{Hardware\\Validation}} & \textbf{\makecell{Energy\\Profiling}} & \textbf{\makecell{Forgetting\\Mitigation}} \\ \midrule
+\cite{b6} & \Y & \N & \N & \N & \N \\
+\cite{b7} & \Y & \Y & \Y & \N & \N \\
+\cite{b8} & \Y & \Y & \Y & \N & \N \\
+\cite{b9} & \Y & \Y & \N & \N & \Y \\
+\cite{b10} & \Y & \Y & \N & \N & \Y \\
+\cite{b11} & \N & \Y & \Y & \Y & \N \\
+\textbf{This work} & \textbf{\Y} & \textbf{\Y} & \textbf{\Y} & \textbf{\Y} & \textbf{\N} \\ \bottomrule
+\end{tabular}%
+}
+\end{table}
+
+\fi
+
+\begin{table*}[t]
+\centering
+\caption{Comparison of selected related approaches and the experimental scope of DriftSense-PdM}
+\label{tab:related_work_comparison}
+\renewcommand{\arraystretch}{1.2}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{@{}p{2.5cm}p{3.5cm}p{3.5cm}p{3.5cm}p{3.5cm}@{}}
+\toprule
+\textbf{Work} &
+\textbf{Main Contribution} &
+\textbf{Experimental Platform} &
+\textbf{Energy Evaluation} &
+\textbf{Forgetting / Knowledge Retention} \\
+\midrule
+
+Train++ \cite{b8} &
+Incremental local classifier training on resource-constrained devices. &
+Experiments on five MCU boards using multiple datasets. &
+Energy estimated from nominal device current and voltage specifications and task execution time. &
+No explicit forgetting mitigation mechanism reported. \\
+
+\midrule
+
+EdgeFD \cite{b9} &
+Confidence-based drift detection and Drift-Aware Weight Consolidation (DAWC) using parameter importance. &
+CWRU bearing dataset; experiments conducted using an NVIDIA RTX 3090 GPU and PyTorch. &
+Computational costs evaluated, but no direct physical energy profiling reported. &
+Explicit mitigation through DAWC; Average Forgetting is evaluated. \\
+
+\midrule
+
+Wilson et al. \cite{b10} &
+OMS-MAB dynamically selects adaptive classifiers using a non-stationary multi-armed bandit. &
+Evaluation across 20 benchmark datasets and nine algorithms. &
+Execution time and model size evaluated; no physical energy profiling reported. &
+No explicit knowledge-retention mechanism is proposed as the main contribution. \\
+
+\midrule
+
+TinyEP \cite{b11} &
+Online learning for improving the accuracy of energy and power-trace measurements under changing environments. &
+TinyML implementation on constrained devices with battery fuel-gauge feedback. &
+Directly addresses energy measurement accuracy rather than the energy overhead of PdM model adaptation. &
+Not specifically concerned with forgetting in predictive-maintenance models. \\
+
+\midrule
+
+\textbf{This work} &
+\textbf{Experimental comparison of persistence-based and KS-based drift detection, periodic global retraining, and localized OC-SVM refitting.} &
+\textbf{Physical hardware-in-the-loop condition-monitoring prototype with a Raspberry Pi 5 edge node.} &
+\textbf{Campaign-level energy consumption measured using a physical USB power monitor.} &
+\textbf{No explicit mitigation implemented; return-to-baseline retention evaluation remains future work.} \\
+
+\bottomrule
+\end{tabular}%
+}
+\end{table*}
+
+
+\section{DriftSense-PdM: Architecture, Predictive Pipeline, and Adaptive Algorithms}\label{sec:proposed_method}
+
+We designed the DriftSense-PdM prototype as a distributed system for condition monitoring and model adaptation across a physical sensing node and a Raspberry Pi 5 edge-computing node. This section describes the hardware architecture, feature extraction, classifier, drift alarms, adaptation policies, and controlled test scenarios.
+
+\subsection{Distributed Hardware Architecture and Physical Hardening}
+The physical and logical infrastructure of DriftSense-PdM (Fig.~\ref{fig:diagrama}) comprises three cooperating layers:
+
+\begin{figure}[htbp]
+    \centering
+    % trim = {left bottom right top}
+    \includegraphics[page=1, trim={0cm 5.5cm 3.9cm 7.5cm}, clip, width=1\columnwidth]{figures/driftsense.drawio.pdf}
+    \caption{DriftSense-PdM Architecture}
+    \label{fig:diagrama}
+\end{figure}
+
+\textbf{Physical/Sensing Node:} Materialized in a 3V Smart Fan equipped with a directional propeller to induce mechanical load. The Nicla Sense ME performs the sensory coupling, sampling inertial data ($AccX, AccY, AccZ$), temperature, and humidity. The Arduino Portenta C33 microcontroller manages data acquisition and transmits the continuous flow via a serial stream to the upper layer. To mitigate electromagnetic interference (EMI) induced by the DC motor brushes—which caused sensor freezing—we installed an analog filtering circuit with three 10~nF ceramic capacitors on the motor terminals and a toroidal ferrite on the power supply.
+
+\textbf{Edge Computing Node:} A Raspberry Pi 5 (8 GB LPDDR4X RAM, Broadcom BCM2712 quad-core ARM Cortex-A76 @ 2.4 GHz, running 64-bit Raspberry Pi OS) ingests the serial stream, extracts features, performs OC-SVM inference, and executes the adaptation policies. It is important to clarify that all learning and inference computational costs reported in this study were measured exclusively on this edge computing node, and not on the microcontrollers (Portenta C33 or Nicla Sense ME), which are strictly dedicated to acquisition.
+
+\textbf{Observability and Evaluation Node:} A FNIRSI/FNB58 USB power meter is installed at the Raspberry Pi 5 power supply to monitor voltage, current, and energy consumption. The system records latency, detection delay, and F1-score for post-processing. The statistical tests and reported energy totals require the repetition counts, measurement intervals, and raw records specified in Sections~IV-C and IV-D to be fully reproducible.
+
+\subsection{Feature Engineering and Anomaly Detection Model} 
+
+We sampled raw triaxial acceleration data $\mathbf{a}(t) = [x(t), y(t), z(t)]^T$ from the Nicla Sense ME transducer at an edge-ingestion rate of $f_s = \text{2.0}$~Hz, segmenting the continuous stream into discrete time windows of size $N = \text{20}$ samples with a \text{50}\% overlap (spanning $10$~s per window). For each observation window, we extracted a multidimensional feature vector $\mathbf{x} \in \mathbb{R}^d$ across time and frequency domains:
+
+\textbf{Time Domain:} We computed fundamental descriptive statistics, including mean, variance ($\sigma^2$), standard deviation, and Root Mean Square (RMS), generically defined for a discrete signal $x_i$ as $x_{\text{RMS}} = \sqrt{\frac{1}{N} \sum_{i=1}^{N} x_i^2}$.
+
+\textbf{Frequency Domain:} A symmetric Hann window $w_n=\frac{1}{2}\left(1-\cos\frac{2\pi n}{N-1}\right)$ is applied to each signal axis to attenuate spectral leakage, yielding $\tilde{x}_n=w_n x_n$ for $n=0,\ldots,N-1$. The Discrete Fourier Transform (DFT) and its frequency grid are defined as:
+\begin{equation}
+    X_k = \sum_{n=0}^{N-1} \tilde{x}_n e^{-j2\pi kn/N},\qquad f_k = \frac{k f_s}{N},\quad k=0,\ldots,N-1.
+    \label{eq:fft}
+\end{equation}
+
+For real-valued acceleration signals and even $N$, the single-sided Power Spectral Density (PSD), expressed in $g^2/\text{Hz}$, is defined on $0\leq k\leq N/2$ as:
+\begin{equation}
+\begin{aligned}
+    P_1(f_k) &= \frac{c_k |X_k|^2}{f_s\sum_{n=0}^{N-1}w_n^2},\\
+    c_k &= \begin{cases}1,&k=0\text{ or }k=N/2,\\2,&1\leq k<N/2.\end{cases}
+\end{aligned}
+\label{eq:psd}
+\end{equation}
+
+The reported peak frequency is $f_{\text{peak}}=k_{\text{peak}}f_s/N$, where $k_{\text{peak}}=\arg\max_{0\leq k\leq N/2}P_1(f_k)$ (resolved by selecting the lowest index in case of ties). The integrated spectral power is calculated as $\sum_{k=0}^{N/2}P_1(f_k)\Delta f$ with a spectral resolution of $\Delta f=f_s/N = 0.1$~Hz.
+
+\textbf{Architectural Scope of $f_s = 2.0$~Hz and Physical Interpretation:} In low-power continuous condition monitoring, streaming high-frequency raw vibration data introduces severe telemetry, memory, and energy overheads. Selecting $f_s = 2.0$~Hz (yielding an effective Nyquist limit of $f_{\text{Nyquist}} = 1.0$~Hz) represents a deliberate trade-off to evaluate ultra-low-power edge adaptation logic under operational data drift ($\Delta P(X)$). While a $1.0$~Hz bandwidth is insufficient for fine-grained high-frequency bearing defect harmonics, it is physically suited to capture low-frequency macro-structural dynamics: slow thermal expansion gradients, structural frame wobble, mechanical load shifts, and operating-regime transitions. Because \textit{DriftSense-PdM} specifically targets the operational trade-off between adaptation latency, energy consumption, and baseline stability, monitoring these low-frequency dynamic shifts provides a valid baseline to quantify model adaptation overhead on edge hardware.
+
+As detailed in the system architecture, the acceleration data stream is ingested at the edge node at a rate of $f_s = 2.0$~Hz. Because the internal sensor-side sampling rate and anti-aliasing filters of the Nicla Sense ME are not explicitly documented, the effective Nyquist limit of the observed signal at the edge is strictly 1~Hz. Consequently, the spectral features extracted (such as the peak frequency $f_{\text{peak}}$ and integrated spectral power) are limited to representing slow observable structural dynamics, rather than high-frequency mechanical vibration harmonics.
+
+
+\subsection{Adaptive Mechanics and Drift Logic}
+To monitor non-stationarities in the continuous data stream, \textit{DriftSense-PdM} incorporates two complementary drift-alarm procedures to trigger model adaptation. The machine learning pipeline is implemented using \texttt{scikit-learn} (version 1.2.2) with the underlying \texttt{libsvm} solver.
+
+\textbf{DET1 (Consecutive-Outlier Persistence):} Monitors the decision boundary stability of the unsupervised model. It triggers an adaptation alarm after $P=10$ consecutive observation windows receive an anomalous prediction ($y_{\text{pred}}=-1$) from the OC-SVM. Given the 50\% window overlap at $f_s = 2.0$~Hz (a step of 5~s per window), $P=10$ establishes a 50~s continuous persistence threshold. This design filters out transient mechanical spikes while ensuring that adaptation is initiated only under sustained structural deviations from the calibrated nominal baseline. If an inlier prediction occurs ($y_{\text{pred}}=1$) or a sample is missing, the internal counter resets.
+
+\textbf{DET2 (Data Drift Monitoring via KS Test):} Explicitly tracks input distribution changes ($\Delta P(X)$) by comparing a sliding operational window buffer ($N_{\text{test}} = 50$ recent feature vectors, spanning 250~s) against a historical nominal reference buffer ($N_{\text{ref}} = 200$ feature vectors collected during baseline scenario $D0$). To preserve edge computational efficiency, a two-sample univariate Kolmogorov--Smirnov (KS) test is executed on the single feature component exhibiting the maximum variance ($\sigma^2_{\max}$) during nominal calibration. An alarm is declared when the resulting $p\text{-value} < \alpha = 0.001$. This conservative threshold minimizes false alarm rates under subtle ambient noise.
+
+\textbf{Temporal Lockout and Hyperparameter Rationale:} Following any DET1 or DET2 alarm, a temporal lockout of 50 observation windows (250~s) is enforced. This lockout window prevents redundant alarm triggers during the model refitting sequence and regime stabilization phase. While the hyperparameter set $\{P=10, \alpha=0.001, \text{Lockout}=50\}$ was selected empirically to balance detection delay against false alarm suppression in the present prototype, systematic sensitivity profiling across broader parameter ranges ($P \in [5, 20]$, $\alpha \in [10^{-4}, 10^{-2}]$) constitutes an important operational validation step for future industrial deployments.
+
+The two adaptation policies are mutually exclusive and follow distinct execution schedules (summarized in Algorithm~\ref{alg:adaptation}):
+
+\textbf{Strategy A1 (Periodic Global Retraining):} Trains the OC-SVM and refits the \texttt{StandardScaler} every 50 observation windows (which equates to 250~s of operational data), independently of detector alarms, using the allocated historical training buffer.
+
+\textbf{Strategy A2 (Localized Refitting):} Runs on demand following a DET1 or DET2 alarm. It performs a complete localized refitting of both the \texttt{StandardScaler} and the OC-SVM on a circular buffer containing the 20 most recent feature vectors (which span approximately 105~s of data). It does not perform an incremental update nor does it preserve the previous model's support vectors; it builds a completely new boundary. For this experimental setup, the Validation Gate was deliberately disabled to isolate the raw effects of the adaptation strategies and observe the catastrophic forgetting mechanism directly.
+
+\begin{algorithm}[htbp]
+\caption{Edge Adaptation Logic (A1 vs A2)}
+\label{alg:adaptation}
+\begin{algorithmic}[1]
+\State \textbf{Initialize:} Model $M$, Scaler $S$, Window Counter $c \gets 0$
+\State \textbf{Parameters:} $W_{\text{A1}} = 50$, $W_{\text{A2}} = 20$ (feature vectors)
+\State Disable Validation Gate
+\For{each new feature vector $x_t$}
+    \State $c \gets c + 1$
+    \If{Strategy == A1 \textbf{and} $c \bmod W_{\text{A1}} == 0$}
+        \State $S \gets$ Fit\_Scaler(Historical\_Data)
+        \State $M \gets$ Fit\_OCSVM($S$.transform(Historical\_Data))
+    \ElsIf{Strategy == A2}
+        \State Alarm $\gets$ Check\_DET1($x_t$) \textbf{or} Check\_DET2($x_t$)
+        \If{Alarm \textbf{and} Lockout\_Expired}
+            \State Buffer $\gets$ Get\_Recent\_Vectors($W_{\text{A2}}$)
+            \State $S \gets$ Fit\_Scaler(Buffer)
+            \State $M \gets$ Fit\_OCSVM($S$.transform(Buffer))
+            \State Lockout $\gets$ Active
+        \EndIf
+    \EndIf
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Controlled Perturbation Scenarios}
+We evaluated six controlled scenarios involving nominal operation, physical thermal and operating-regime perturbations, and a synthetic bias/noise injection. These interventions probe system responses to input data drift and operational regime transitions ($\Delta P(X)$) under controlled testbed conditions;they do not simulate confirmed physical mechanical faults or changes in the fault-generating relationship $P(y \mid X)$. Because the six cases do not represent all combinations of thermal, operating-regime, and stochastic factors, this experimental sequence is structured as a controlled empirical evaluation rather than a full fractional-factorial design.
+
+\begin{table}[htbp] 
+\caption{Description and specification of the evaluated perturbation scenarios.} 
+\label{tab:cenarios_drift_4col_1coluna} 
+\centering \scriptsize  \setlength{\tabcolsep}{4pt}  \renewcommand{\arraystretch}{1.2}
+\begin{tabularx}{\columnwidth}{@{} l p{0.32\columnwidth} X @{}} 
+\toprule 
+\textbf{Scen.} & \textbf{Injection Method} & \textbf{Control Parameters} \\  
+\midrule 
+\textbf{D0}  & Nominal regime at 50\% PWM & Stable temp., no external vibration (1200 windows) \\ 
+\textbf{D1}  & Thermal airflow via hairdryer & Progressive thermal gradient on MEMS \\ 
+\textbf{D2} & Abrupt transition to 75\% PWM & Spectral jump in fan propeller RPM \\ 
+\textbf{D3} & Logical addition of bias and Gaussian noise & $\epsilon_{n,c} \sim \mathcal{N}(0, \sigma_c^2)$ with $\sigma_c = 0.15 \text{std}(X_{D0,c})$, $\beta_{\text{offset}} = 20.0 \, \text{mg}$ \\ 
+\textbf{D4} & Physical overlap of scenario D1 and D2 & Simultaneous multivariable variation \\ 
+\textbf{D5} & Overlap of D2 operating change with D3 noise & Combined operating and synthetic input perturbation \\ 
+\bottomrule 
+\end{tabularx} 
+\end{table} 
+
+For the synthetic interventions (D3 and D5), the perturbation is applied directly to the raw acceleration samples prior to feature extraction and scaler normalization. The noise is injected independently for each axis $c \in \{x, y, z\}$ as $\epsilon_{n,c} \sim \mathcal{N}(0, \sigma_c^2)$, where the standard deviation $\sigma_c$ is set to 15\% of the baseline standard deviation for that axis ($\sigma_c = 0.15\text{std}(X_{D0,c})$). The constant bias $\beta_{\text{offset}} = 20.0 \, \text{mg}$ and the Gaussian noise are injected using a fixed pseudorandom generator (\textit{Seed} = 42) to ensure strict reproducibility. The scenarios were executed sequentially in a continuous hardware-in-the-loop campaign, maintaining the specified PWM states (which directly control the motor's rotational speed) and thermal conditions throughout each respective block.
+
+
+
+\section{Results and Discussion}\label{sec:results}
+
+This section summarizes the evaluation of the DriftSense-PdM prototype concerning classification performance, detection delay, adaptation latency, and energy consumption. For clarity in the reported metrics, the anomaly-class F1-score represents the harmonic mean of precision and recall for the positive (shifted/anomalous) class, whereas the weighted F1-score is the support-weighted mean of the per-class F1-scores: $F1_{\mathrm{weighted}}=\sum_{c\in C}(n_c/N)F1_c$, where $n_c$ is the number of true observations in class $c$ and $N=\sum_c n_c$.
+
+\subsection{Baseline Model Selection}\label{sec:baseline_selection}
+Table~\ref{tab:comparacao_modelos_baseline} reports the OC-SVM's highest anomalous-class F1-score (92.6\%; precision 97.4\%, recall 88.2\%) and weighted F1-score (89.7\%) among the three evaluated models. The Isolation Forest's precision of 1.000 and recall of 0.099 indicate many missed anomalies (false negatives), not the high false-positive rate attributed to this model in the original interpretation. The LOF weighted F1-score was 74.0\%. To guarantee a rigorous evaluation and prevent data leakage, the dataset was strictly split chronologically into training and testing sets prior to the application of the overlapping sliding windows. Furthermore, as shown in Table \ref{tab:comparacao_modelos_baseline}, Specificity, False Positive Rate (FPR), and Macro-F1 metrics were included to provide a complete overview of the performance and address the natural class imbalance. While the OC-SVM presents the best overall capability to isolate the baseline regime, its specificity highlights the trade-off in accepting new distributions.
+
+\begin{table*}[htbp]
+    \centering
+    \caption{Predictive performance comparison of baseline algorithms}
+    \label{tab:comparacao_modelos_baseline}
+    \resizebox{\textwidth}{!}{%
+    \begin{tabular}{lcccccccc}
+        \toprule
+        \textbf{Model} & \textbf{Precision} & \textbf{Recall} & \textbf{Specificity} & \textbf{FPR} & \textbf{\textit{F1} (Anomaly)} & \textbf{Macro-\textit{F1}} & \textbf{Weighted \textit{F1}} & \textbf{Support} \\
+        \midrule
+        Isolation Forest (ISF)     & 1.000 & 0.099 & 1.000 & 0.000 & 0.180 & 0.131 & 0.177 & 619 \\
+        Local Outlier Factor (LOF) & 0.984 & 0.625 & 0.750 & 0.250 & 0.765 & 0.450 & 0.740 & 619 \\
+        \textbf{One-Class SVM} & \textbf{0.974} & \textbf{0.882} & \textbf{0.417} & \textbf{0.583} & \textbf{0.926} & \textbf{0.559} & \textbf{0.897} & \textbf{619} \\
+        \bottomrule
+    \end{tabular}%
+    }
+\end{table*}
+
+Based on the reported baseline results, the OC-SVM with a Radial Basis Function (RBF) kernel (using $\gamma=\text{scale}$) was selected for subsequent experiments. We set its hyperparameter $\nu=0.05$. In the mathematical formulation of the OC-SVM, this parameter strictly bounds the fraction of training errors and sets a lower bound on the fraction of support vectors during healthy calibration. It does not by itself guarantee a 5\% false-positive rate on unseen or future observations.
+
+
+\subsection{Drift Detection Performance}
+The reported detection-delay comparison is shown in Fig.~\ref{fig:atraso_detecao} for perturbation scenarios D1--D5. The plotted series strictly reflect the per-scenario mathematical averages across deterministic repetitions. The data shows that DET1 provides a faster and more stable response under abrupt thermal and operational shifts (D1, D4, and D5), whereas the synthetic bias and noise injection in D3 induces a substantial detection delay (117 windows) for the persistence rule, contrasting with DET2's rapid statistical distribution change detection (39 windows).
+
+It is crucial to note that the 1200 nominal D0 windows represent stable baseline operation without operational or synthetic shifts. Therefore, the 30 DET2 alarms recorded during D0 must be strictly classified as false alarms rather than detection delays. Because perturbation-onset annotations are discrete, the reported delays are measured from the exact window of physical or synthetic injection.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\columnwidth]{figures/atraso_detecao_cenarios.png}
+\caption{Reported detection delay by perturbation scenario across deterministic repetitions. Because identical random seeds and deterministic data flows were used, all recorded runs produced identical delays ($\sigma = 0.0$ windows); error bars are omitted as their magnitude is zero.}
+\label{fig:atraso_detecao}
+\end{figure}
+Across five deterministic evaluation repetitions per scenario, the detection delays were identical ($\sigma = 0.0$ windows) due to the fixed pseudorandom seeds and synchronized sample pipelines, resulting in identical integer window counts for each scenario-detector pair. Because these are deterministic replays rather than independent stochastic trials, error bars are omitted.
+
+It is reported 30 DET2 alarms during 1200 nominal D0 windows. As the alarm episodes, test repetitions, and raw detector traces are unavailable, this count cannot be interpreted as a calibrated false-alarm probability or used to establish the statistical significance of the delay differences. Because perturbation-onset annotations and detector traces are not supplied, the reported delays also cannot be independently checked against a ground-truth change time.
+
+\subsection{Edge Computational and Energy Overhead}\label{sec:edge_overhead}
+
+A central contribution of this work is the physical measurement of computation and supply energy in the edge testbed. We compare the static model (A0), periodic retraining (A1), and localized refitting (A2). Table~\ref{tab:computational_cost} presents the reported adaptation latencies.
+
+\begin{table}[htbp]
+\caption{Computational cost evaluation and performance gain (Speedup) of strategies at the Edge.}
+\label{tab:computational_cost}
+\centering
+\resizebox{\columnwidth}{!}{%
+\begin{tabular}{lcccc}
+\hline
+\textbf{Learning Strategy} & \textbf{Average Latency (ms)} & \textbf{Maximum (ms)} & \textbf{Standard Deviation (ms)} & \textbf{Speedup (vs. A1)} \\ \hline
+\textbf{No Adaptation (A0)} & 0.00 & 0.00 & 0.00 & -- \\
+\textbf{Full Retraining (A1)} & 261.43 & 324.58 & 7.77 & 1.0$\times$ \\
+\textbf{\textit{Localized Re-fitting} (A2)} & 13.56 & 18.45 & 5.58 & \textbf{19.3$\times$} \\ \hline
+\end{tabular}%
+}
+\end{table}
+
+The supplied A1--A2 latency plot is reproduced in Fig.~\ref{fig:adaptation_latency}. According to Table~\ref{tab:computational_cost}, the reported mean update latencies are 261.43~ms for A1 and 13.56~ms for A2, representing a computational speedup of approximately $19.3\times$ per update. Because individual CPU temperature or clock-frequency traces were not recorded, these latency summaries do not definitively establish the presence or absence of thermal throttling. Although the substantial difference in mean execution times demonstrates a clear computational advantage for the localized refitting strategy (A2), strict real-time hardware-level guarantees require further validation.
+
+
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\columnwidth]{figures/5c.png}
+\caption{Supplied A1--A2 adaptation-latency comparison.}
+\label{fig:adaptation_latency}
+\end{figure}
+In the energy domain, the physical impact of these continuous computing logics is equally critical. Total consumption was integrated over the entire experimental campaign according to $E = \int V(t)I(t)\,dt$. Fig.~\ref{fig:consumo_cumulativo} exposes the telemetry of total energy consumption in Joules under the different adaptation strategies.
+
+\begin{figure}[htbp]
+\centering
+\includegraphics[width=0.85\columnwidth]{figures/consumo_cumulativo.png}
+\caption{Cumulative energy consumption comparing strategies A0, A1, and A2}
+\label{fig:consumo_cumulativo}
+\end{figure}
+The integrated campaign totals are 223.32~J for A0, 503.19~J for A1, and 223.73~J for A2. The localized refitting strategy (A2) achieves a cumulative energy reduction of approximately 55.5\% relative to the periodic full retraining (A1), which is distinct from its $19.3\times$ latency speedup per update. 
+
+If the 1200 D0 windows were acquired continuously at 2~Hz with 20 samples and 50\% overlap, they would span approximately 6005~s (about 100~min); yielding an average background power of approximately 0.037~W. The marginal 0.41~J difference between the A2 and A0 campaign totals falls within the background experimental variation. Without isolated per-update high-resolution power curves and confidence intervals, this difference cannot be solely attributed to the A2 refitting cost. Consequently, while A2 presents clear operational advantages over A1, claiming absolute Pareto dominance over A0 is not possible when predictive quality trade-offs and stringent TinyML resource budgets are factored into the analysis.
+
+\subsection{Predictive Performance Across Strategies}
+
+The reported latency and campaign-energy summaries are complemented here by predictive performance across the labeled test scenarios. Table~\ref{tab:predictive_degradation} reports the per-scenario results for the static model (A0).
+\begin{table}[htbp]
+\caption{Predictive performance of the static model (A0) across test scenarios.}
+\label{tab:predictive_degradation}
+\centering
+\footnotesize 
+\setlength{\tabcolsep}{3pt} 
+\begin{tabular}{lcccc}
+\hline
+\textbf{Test Scenario} & \textbf{Precision} & \textbf{Recall} & \textbf{\makecell{F1-Score\\(A0)}} & \textbf{\makecell{Relative\\Change}} \\ \hline
+\textit{D0} (Normal Operation) & 0.98 & 0.96 & 0.97 & Baseline \\
+\textit{D1} (Thermal Perturbation)  & 0.92 & 0.85 & 0.88 & $-9.2\%$ \\
+\textit{D2} (Operating-Point Change) & 0.89 & 0.81 & 0.85 & $-12.3\%$ \\
+\textit{D3} (Synthetic Bias and Noise) & 0.61 & 0.48 & 0.54 & $-44.3\%$ \\
+\makecell[l]{\textit{D4} (Combined Thermal/\\ \quad Operating Change)} & 0.86 & 0.32 & 0.47 & $-51.5\%$ \\ \hline
+\end{tabular}
+\end{table}
+
+As shown in Table~\ref{tab:predictive_degradation}, the performance varies depending on the perturbation. It is important to note that for the D0 baseline, the metrics strictly reflect the identification of the nominal regime (Normal class), as there are no true anomalies in this block to calculate anomaly-class recall. Scenario D5 was evaluated exclusively in the dynamic detection and adaptation tests (Sections IV-B and IV-C) due to its combined stochastic nature, and is therefore omitted from this static per-block breakdown.
+
+The reported aggregate weighted F1-scores for the three learning strategies are summarized in Table~\ref{tab:global_f1_strategies}.
+
+\begin{table}[htbp]
+\caption{Global weighted predictive F1-Score evaluation across adaptation strategies.}
+\label{tab:global_f1_strategies}
+\centering
+\begin{tabular}{lc}
+\hline
+\textbf{Learning Strategy} & \textbf{\makecell{Weighted Global\\F1-Score}} \\ \hline
+\textbf{A0 (No Adaptation / Static)} & 85.76\% \\
+\textbf{A1 (Periodic Full Retraining)} & 58.10\% \\
+\textbf{A2 (\textit{Localized Re-fitting})} & 32.78\% \\ \hline
+\end{tabular}
+\end{table}
+
+\begin{figure}[!htbp]
+    \centering
+    \includegraphics[width=0.85\columnwidth]{figures/conf_matrix.png}
+    \caption{Confusion matrices for the One-Class SVM pipeline (A0 and A2) on the D4 test block. Rows show scenario-derived reference labels (D0 baseline versus simulated non-baseline regime); columns show model predictions (inlier, +1; outlier, -1).}
+    \label{fig:confusion_d4}
+\end{figure}
+Figure~\ref{fig:confusion_d4} compares the pipeline predictions with the scenario-derived labels for the D4 test block. For A0, 950 of 1,000 baseline windows were classified as inliers, while 50 were flagged as outliers. Of the 1,000 simulated shifted-regime windows, 320 were flagged as outliers and 680 were classified as inliers. For A2, the corresponding counts were 925 and 75 for baseline windows, and 910 and 90 for shifted-regime windows. Thus, in this D4 block, A2 flagged \textbf{fewer} shifted-regime windows as outliers compared to A0 (90 versus 320), with a modest increase in baseline windows flagged as outliers (75 versus 50). This indicates that the localized refitting adapted to the new regime, classifying it primarily as normal. Because the reference labels identify simulated operating regimes rather than independently verified physical failures, these results measure separation from the D0 baseline; they do not by themselves establish physical fault detection or catastrophic forgetting on return to D0.
+
+Catastrophic forgetting represents a plausible hypothesis for the reduction in aggregate scores after adaptation, rather than a demonstrated cause. Because the Validation Gate was disabled in these experiments, the unconstrained localized refitting (A2) likely learned the anomalous signatures of the shifted regime as the new normal. However, because the presented evaluation strictly compares the D4 perturbation block against the historical D0 baseline, verifying the exact analytical accuracy and demonstrating the true extent of forgetting requires a temporal evaluation of the return to the D0 regime. An episodic replay buffer is a logical future direction to anchor the decision boundary and test this hypothesis against alternative mechanisms.
+
+These results document lower reported aggregate weighted F1-scores for A1 and A2 than for A0 under the study's evaluation protocol. They do not establish that autonomous edge adaptation is generally unviable, that the observed effect arises uniquely from forgetting, or that A2's 32.78\% aggregate score reflects its accuracy on the return to D0. A replay buffer is a reasonable direction for future experiments, but should be presented as a hypothesis to test against a baseline without replay under matched scenarios, metrics, and resource measurements.
+
+\section{Concluding Remarks}\label{sec:concluding_remarks}
+This study describes the DriftSense-PdM sensing and edge-computing prototype and reports results from a controlled Smart Fan testbed. The results document lower aggregate weighted F1-scores for the adaptive strategies (A1 and A2) than for the static model (A0), alongside a substantial adaptation latency speedup for A2. These findings characterize a performance trade-off in the prototype. They do not demonstrate that all autonomous edge adaptation is unviable, nor do they definitively establish catastrophic forgetting as the sole cause of the performance decline. Mitigation strategies such as replay buffers and weight consolidation remain hypotheses for evaluation, rather than validated components of the current system.
+
+\subsection{Identified Limitations and Threats to Validity}
+The evaluation is based on a simplified Smart Fan setup; consequently, the effects of cross-machine vibration, structural resonance, and industrial-scale operating variability remain outside the scope of this prototype study. Importantly, the experimental campaigns evaluate adaptation to input data drift and operational point transitions ($\Delta P(X)$); validation under true concept drift ($P(y \mid X)$) involving physically degraded machinery and verified end-of-life fault signatures was not conducted. Furthermore, with an edge-side sampling rate of 2~Hz (implying a Nyquist limit of 1~Hz) and undocumented internal sensor-side filtering, spectral interpretations are strictly limited to low-frequency dynamics rather than high-frequency mechanical harmonics. Finally, the synthetic D3 bias and noise injection serves as a logical data perturbation scenario, which is distinct from a verified physical sensor degradation test.
+
+
+\subsection{Future Work}
+To address the limitations of the present prototype, future work will focus on:
+\textbf{i)~Episodic Replay Buffer:} incorporating a circular buffer in logic $A2$ to retain nominal samples ($D0$) and anchor the decision boundary against catastrophic forgetting; 
+\textbf{ii)~Built-In Self-Test (BIST):} developing hardware self-test routines to discriminate real physical drifts from electronic sensor failures; 
+\textbf{iii)~Industrial Integration:} aligning the architecture with ISO 13374 and IEC 61508 (SIL 2) standards, providing OPC-UA/RESTful connectors for CMMS/ERP systems; and 
+\textbf{iv)~Horizontal Orchestration:} expanding the solution to device fleets via K3s, coordinating Edge-to-Cloud cooperation policies.
+
+
+
+\section*{Acknowledgment}
+The authors thank Fundação para a Ciência e Tecnologia (FCT) within the R\&D Unit Project Scope UID/00319/2025 - Centro ALGORITMI (ALGORITMI/UM) and the ANIMA Institute for supporting this work.
+
+
+\bibliographystyle{IEEEtran}
+% argument is your BibTeX string definitions and bibliography database(s)
+\bibliography{references}
+
+
+\end{document}

@@ -1,0 +1,20 @@
+{
+  "args": {
+    "folds": 5,
+    "draws": 20,
+    "deltas": [
+      1.0,
+      2.0,
+      3.0
+    ],
+    "n_uniform": 10000,
+    "seed": 0
+  },
+  "n_train": 95,
+  "n_test_nominal": 24,
+  "criterion": "max mean AUC over deltas (nominal-only CV), tie-break min nominal FPR",
+  "python": "3.13.5",
+  "sklearn": "1.8.0",
+  "numpy": "2.4.4",
+  "pandas": "3.0.2"
+}

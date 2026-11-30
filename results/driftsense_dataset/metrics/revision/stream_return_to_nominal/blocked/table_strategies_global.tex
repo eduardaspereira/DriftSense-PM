@@ -1,0 +1,17 @@
+% Strategies on D0_pre -> Dk -> D0_post, mean over scenarios (equal weight)
+\begin{tabular}{llrrrrrr}
+\toprule
+detector & strategy & weighted_f1 & f1_shift & f1_nominal & spec_pre & spec_post & n_updates \\
+\midrule
+DET1 & A0 & 0.788 & 0.846 & 0.629 & 0.682 & 0.429 & 0.000 \\
+DET1 & A1 & 0.675 & 0.731 & 0.519 & 0.682 & 0.610 & 3.000 \\
+DET1 & A1-buf & 0.712 & 0.814 & 0.432 & 0.682 & 0.061 & 3.000 \\
+DET1 & A2 & 0.697 & 0.794 & 0.427 & 0.682 & 0.072 & 2.440 \\
+DET1 & A2-hist & 0.702 & 0.763 & 0.531 & 0.682 & 0.562 & 1.833 \\
+DET2 & A0 & 0.788 & 0.846 & 0.629 & 0.682 & 0.429 & 0.000 \\
+DET2 & A1 & 0.675 & 0.731 & 0.519 & 0.682 & 0.610 & 3.000 \\
+DET2 & A1-buf & 0.712 & 0.814 & 0.432 & 0.682 & 0.061 & 3.000 \\
+DET2 & A2 & 0.681 & 0.783 & 0.398 & 0.682 & 0.000 & 2.600 \\
+DET2 & A2-hist & 0.657 & 0.715 & 0.496 & 0.682 & 0.570 & 2.600 \\
+\bottomrule
+\end{tabular}

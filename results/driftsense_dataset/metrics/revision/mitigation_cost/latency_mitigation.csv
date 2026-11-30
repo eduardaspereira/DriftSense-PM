@@ -1,0 +1,4 @@
+,fit_median,gate_median,total_median,total_p95,total_p99,ratio_vs_A2,E_est_mJ_at_2.02W
+A2: buffer (N=20),2.427,0.0,2.427,2.758,3.98,1.0,4.9
+A2-hist: D0 train + buffer (N=91),3.18,0.0,3.18,3.509,3.734,1.31,6.42
+A2-anchor-gate (N=40 + gate on 51),3.033,1.148,4.197,4.608,5.348,1.73,8.48

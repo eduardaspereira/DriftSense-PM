@@ -1,0 +1,8 @@
+{
+ "windows_tested": 100,
+ "windows_p_below_alpha": 18,
+ "alpha": 0.001,
+ "p<0.001": 18,
+ "p<0.01": 33,
+ "p<0.05": 44
+}

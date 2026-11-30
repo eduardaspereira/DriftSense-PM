@@ -1,0 +1,13 @@
+% ROC-AUC of OC-SVM per feature set (test = D0 held-out + Dk)
+\begin{tabular}{lrrrrrr}
+\toprule
+feature_set & D1 & D2 & D3 & D4 & D5 & mean_auc \\
+\midrule
+all & 1.000 & 0.730 & 0.332 & 1.000 & 0.746 & 0.762 \\
+time+spectral (no env.) & 1.000 & 0.895 & 0.426 & 0.895 & 0.912 & 0.825 \\
+time only & 1.000 & 0.922 & 0.192 & 0.922 & 0.913 & 0.790 \\
+spectral only & 0.696 & 0.497 & 0.721 & 0.497 & 0.690 & 0.620 \\
+environment only & 1.000 & 0.089 & 0.219 & 1.000 & 0.089 & 0.480 \\
+time+environment (no spectral) & 1.000 & 0.718 & 0.189 & 1.000 & 0.699 & 0.721 \\
+\bottomrule
+\end{tabular}

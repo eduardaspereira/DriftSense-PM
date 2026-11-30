@@ -1,0 +1,7 @@
+{
+ "nominal_memory_bytes_float64": 14768,
+ "reps": 200,
+ "cpu": 3,
+ "inputs": "pandas DataFrames (as adaptations.py)",
+ "energy_note": "estimated as median time x 2.02 W, the incremental power measured for A2_BUF20 in the FNB58 campaign (5.07 mJ / 2.513 ms); not separately metered"
+}
