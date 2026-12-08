@@ -1,7 +1,7 @@
 copy_to_text.py
 paper/anotacoes.md
 .gitignore
-
+streamlit.log
 # Python bytecode
 __pycache__/
 *.pyc

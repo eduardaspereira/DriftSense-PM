@@ -33,17 +33,27 @@ parser.add_argument('--output', default='full_factorial_results_rerun.csv',
 args = parser.parse_args()
 
 # --- 1. CARREGAR CONFIGURAÇÕES ---
+PROJECT_ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../..'))
+
+
+def get_abs_path(path_value):
+    """Caminhos do config são relativos à raiz do projeto (aceita também absolutos)."""
+    if os.path.isabs(path_value):
+        return os.path.normpath(path_value)
+    return os.path.normpath(os.path.join(PROJECT_ROOT, path_value.lstrip('./')))
+
+
 try:
-    _cfg = os.path.join(os.path.dirname(os.path.abspath(__file__)), '../../configs/driftsense_config.yaml')
+    _cfg = os.path.join(PROJECT_ROOT, 'configs/driftsense_config.yaml')
     with open(_cfg, 'r') as file:
         config = yaml.safe_load(file)
 except FileNotFoundError:
     print("Erro: Ficheiro config.yaml não encontrado.")
     exit()
 
-PROCESSED_DIR = config['paths']['processed_dir']
-MODELS_DIR = config['paths']['models_dir']
-RESULTS_DIR = config['paths']['results_dir']
+PROCESSED_DIR = get_abs_path(config['paths']['processed_dir'])
+MODELS_DIR = get_abs_path(config['paths']['models_dir'])
+RESULTS_DIR = get_abs_path(config['paths']['results_dir'])
 os.makedirs(RESULTS_DIR, exist_ok=True)
 
 REPETITIONS = args.repetitions if args.repetitions is not None else config['experiment']['repetitions']

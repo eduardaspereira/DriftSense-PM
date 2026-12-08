@@ -35,7 +35,9 @@ pip install -r env/requirements.txt
 
 Configuração
 ------------
-Edite `configs/config.yaml` antes de correr a pipeline. Os campos mais
+Para reproduzir os números do artigo, ver a secção "Reproducing the paper" do README.md.
+
+A pipeline original usa `configs/driftsense_config.yaml` (caminhos relativos à raiz do projeto). Os campos mais
 importantes são:
 
 - `paths.raw_data_dir`
@@ -52,7 +54,7 @@ Reprodução completa
 2. Executar a extracção de features:
 
 ```bash
-cd scripts
+cd scripts/driftsense_dataset
 python3 feature_engineering.py
 ```
 

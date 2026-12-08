@@ -223,7 +223,8 @@ def plot(df, onset, preds):
     plt.close(fig)
 
     # versão de uma coluna para o artigo (IEEE, 3.5 in)
-    plt.rcParams.update({"font.size": 7})
+    # fontes TrueType (42): o IEEE PDF eXpress rejeita fontes Type 3
+    plt.rcParams.update({"font.size": 7, "pdf.fonttype": 42, "ps.fonttype": 42})
     fig, ax = plt.subplots(2, 1, figsize=(3.5, 2.5), sharex=True, gridspec_kw={"height_ratios": [1, 1.1]})
     ax[0].semilogy(t, df["_env_bpfo_ratio"], lw=0.6, color="#444")
     ax[0].set_ylabel("Envelope at\nBPFO (label)")

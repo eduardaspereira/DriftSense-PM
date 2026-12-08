@@ -14,7 +14,17 @@ from sklearn.svm import OneClassSVM
 from sklearn.preprocessing import StandardScaler
 from scipy.stats import ks_2samp
 
-def load_config(path="../configs/config.yaml"):
+PROJECT_ROOT = os.path.normpath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '../..'))
+
+
+def get_abs_path(path_value):
+    """Caminhos do config são relativos à raiz do projeto (aceita também absolutos)."""
+    if os.path.isabs(path_value):
+        return os.path.normpath(path_value)
+    return os.path.normpath(os.path.join(PROJECT_ROOT, path_value.lstrip('./')))
+
+
+def load_config(path=os.path.join(PROJECT_ROOT, "configs/CWRU_config.yaml")):
     with open(path, 'r') as f:
         return yaml.safe_load(f)
 
@@ -144,8 +154,8 @@ def main():
     cfg = load_config()
     campaign = DriftSenseCampaign(cfg)
     
-    # Caminho absoluto para a pasta onde tens os 9 ficheiros processados da imagem
-    base_dir = "/home/user/projeto/DriftSense-PM/data/CWRU_dataset/processed/"
+    # Pasta dos ficheiros processados da CWRU (do config, relativa à raiz do projeto)
+    base_dir = get_abs_path(cfg['paths']['processed_dir'])
     path_normal = os.path.join(base_dir, "Time_Normal_1_098_features.csv")
     
     # Dicionário atualizado com a totalidade dos teus ficheiros reais da CWRU

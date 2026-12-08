@@ -507,8 +507,14 @@ separar o consumo total do incremental da adaptação.
 - **Separação total/incremental:** distingue-se a potência total da placa da potência incremental
   (acima da média dos blocos de repouso vizinhos). Energia por operação = energia incremental do
   bloco ÷ número de operações.
+- **Componentes medidos (autores, 2026-12-03):** as medições das estratégias (os registos antigos
+  A0/A1/A2 e a campanha nova) foram feitas só com o Raspberry Pi. Durante a gravação de cada cenário
+  de drift também foi medida a energia do sistema completo (ventoinha + bateria auxiliar da
+  ventoinha, Portenta C33 + Nicla Sense ME, Raspberry Pi), mas **esses ficheiros não estão no
+  repositório nem neste PC** (procurados a 2026-12-03).
 
-**Onde:** III-A (o que é medido); IV-C (2.º parágrafo). **Falta:** nada.
+**Onde:** III-A (o que é medido); IV-C (2.º parágrafo). **Falta:** encontrar os registos de energia
+por cenário (Pi, PC Windows que fazia o logging, pen/cloud) e decidir se entram no artigo.
 
 ### 3.26 P0 — Verificação dos valores de energia · ✅
 **Comentário:** 223 J em 6005 s dá 0,037 W, incompatível com um Pi 5; verificar registos e retirar

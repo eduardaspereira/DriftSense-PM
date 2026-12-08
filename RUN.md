@@ -14,7 +14,8 @@ Pré-condições
 -------------
 - Ambiente Python já activo.
 - Dependências instaladas.
-- `configs/driftsense_dataset/config.yaml` ajustado aos caminhos locais.
+- `configs/driftsense_config.yaml` (caminhos relativos à raiz do projeto; não precisa de ajuste).
+- Para os números do artigo, ver "Reproducing the paper" no README.md.
 - Dados raw disponíveis nas localizações configuradas.
 
 Comandos exactos
@@ -22,7 +23,7 @@ Comandos exactos
 Executar a partir da pasta `scripts/driftsense_dataset/`:
 
 ```bash
-cd scripts
+cd scripts/driftsense_dataset
 python3 feature_engineering.py
 python3 train_baseline_full.py
 python3 master_script.py
