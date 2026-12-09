@@ -1,0 +1,423 @@
+\documentclass[conference]{IEEEtran}
+\IEEEoverridecommandlockouts
+\usepackage{cite}
+\usepackage{amsmath,amssymb}
+\usepackage{textcomp}
+\usepackage{xcolor}
+\usepackage{microtype}
+\usepackage{makecell}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{tabularx}
+\usepackage{algorithm}
+\usepackage{algpseudocode}
+\usepackage{url}
+\usepackage{tikz}
+\usepackage[nolist]{acronym}
+\usetikzlibrary{arrows.meta, positioning}
+
+\begin{document}
+
+\title{DriftSense-PdM: Experimental Evaluation of Drift Detection and Model Adaptation Trade-offs at the Edge}
+\author{\IEEEauthorblockN{Eduarda S. Pereira\textsuperscript{1}, Gonçalo S. Ferreira\textsuperscript{1}, Flávio de Oliveira Silva\textsuperscript{1}}
+\IEEEauthorblockA{\textsuperscript{1}University of Minho (UMinho), Braga, Portugal\\
+Emails: \{pg61516, pg61525\}@alunos.uminho.pt, flavio@di.uminho.pt}}
+\maketitle
+
+\begin{abstract}
+Edge condition monitoring must adapt to changing operating regimes without losing the ability to recognize previously observed nominal conditions. This paper presents DriftSense-PdM, a physical edge testbed combining Nicla Sense ME and Arduino Portenta C33 acquisition with a Raspberry Pi 5 for feature extraction, One-Class SVM (OC-SVM) inference, drift detection, and model adaptation. Two detectors are evaluated: persistence of consecutive outlier predictions and a Kolmogorov--Smirnov (KS) test. Experiments cover five controlled operating and noise scenarios, return to nominal conditions, and an external NASA IMS bearing run-to-failure. On the Pi 5, individual refits take 2.6--6.7 ms, with estimated per-operation incremental energy of 5.1--12.9 mJ. Across blocked streams, unprotected refitting policies score below the static baseline (BA = 0.717; MCC = 0.523). A validation gate with a 20-window nominal anchor achieves BA = 0.731 and MCC = 0.543, but accepts only 3 of 207 candidate updates. On IMS, both detectors flag the envelope-defined fault onset within 0.5--1.5 h. The results quantify the computational footprint of edge adaptation and show that low update cost alone does not ensure predictive stability.
+\end{abstract}
+
+\begin{IEEEkeywords}
+Predictive Maintenance, Condition Monitoring, Edge Computing, Data Drift, Anomaly Detection, Model Adaptation.
+\end{IEEEkeywords}
+
+\section{Introduction}
+Predictive maintenance (PdM) models are often trained under an assumption of stationary operating data, although sensor distributions change with speed, load, temperature, and other operating conditions. Data drift concerns changes in the marginal input distribution, $P_{t_0}(X)\ne P_{t_1}(X)$, whereas concept drift concerns changes in the conditional distribution, $P_{t_0}(y\mid X)\ne P_{t_1}(y\mid X)$ \cite{b2,b3}. A benign operating change can therefore appear anomalous to a model trained only on a nominal baseline.
+
+Edge computing moves inference closer to the sensing layer and can reduce dependence on continuous cloud connectivity and remote processing \cite{b4,b6}. It also creates a challenge: deployed models must respond to changing operating conditions while preserving the ability to recognize previously observed nominal states. This balance between stability and adaptation is especially relevant to unsupervised anomaly detectors trained from nominal data \cite{b5,b9}.
+
+This paper presents DriftSense-PdM, a physical condition-monitoring testbed combining Nicla Sense ME and Arduino Portenta C33 acquisition with a Raspberry Pi 5 edge node. Recorded streams are replayed on the Pi so that all strategies process identical inputs. The research question is: to what extent can computationally efficient edge adaptation preserve the recognition of nominal and shifted operating regimes under changing operating conditions? The contributions are threefold. First, we quantify OC-SVM update latency and estimate incremental energy on the Raspberry Pi 5, identifying data preparation and disk loading as important contributors to update cost. Second, we show that low-cost refitting does not necessarily preserve predictive performance: across both drift detectors, all unprotected policies score below the static baseline, while recent-only refits reduce recognition of previously observed nominal conditions. Third, we show that retaining nominal reference data and validating candidate updates can maintain aggregate performance close to the static baseline, although the evaluated gate accepts only 3 of 207 candidate updates. Together, these results provide an integrated experimental characterization of computational cost and predictive stability, rather than a new learning algorithm.
+
+\section{Related Work}
+
+\subsection{Drift Detection and Adaptation in Edge AI}
+Tiny Machine Learning (TinyML) has enabled inference and, increasingly, learning on microcontrollers and embedded platforms. Much of this work emphasizes efficient static inference, while persistent adaptation under nonstationary operating conditions introduces additional constraints in memory, compute, and energy \cite{b7}. Train++ supports incremental local classifier updates on several MCU boards and reports training time, memory, and accuracy; its energy figures are estimated from nominal current and voltage specifications and task duration rather than measured directly during execution \cite{b8}. EdgeFD combines confidence-based drift detection with Drift-Aware Weight Consolidation, using parameter importance to retain knowledge during fault-diagnosis adaptation. Its evaluation reports Average Accuracy and Average Forgetting on bearing datasets, but uses an NVIDIA RTX 3090 GPU and PyTorch rather than an embedded edge board \cite{b9}.
+
+Wilson et al. propose OMS-MAB, which uses a nonstationary bandit strategy to select adaptive classifiers within an ensemble. Its evaluation across benchmark datasets reports predictive performance, execution time, and model size, but does not characterize a physical condition-monitoring pipeline or board-level energy use \cite{b10}. Continual-learning frameworks for industrial applications address retention across tasks, while federated-learning architectures address distributed training and data locality across nodes \cite{b5,b12}. These are complementary concerns, but they do not directly answer how detector alarms, update data, and update frequency affect the predictive behavior and energy overhead of adaptation on a single edge node.
+
+\subsection{Energy Evaluation and Positioning}
+Energy profiling for TinyML also includes work such as TinyEP, which uses online learning to improve the accuracy of power-trace measurement on constrained devices. Its contribution concerns the reliability of energy measurement rather than the computational energy required to update a predictive-maintenance model \cite{b11}. More generally, reported energy estimates based on device specifications and execution time are not directly equivalent to physical power instrumentation during an update. This distinction motivates reporting the measurement boundary, the idle baseline, and the incremental energy attributed to model adaptation.
+
+A further distinction concerns the type of distributional change. Benign operating changes and ambient conditions can alter the marginal input distribution, $P(X)$, without demonstrating a change in the conditional relation between sensor observations and equipment health, $P(y\mid X)$. The present work therefore focuses on controlled input-distribution changes and operating-regime transitions, not verified concept drift on the physical prototype. Table~\ref{tab:related} positions the selected studies against the integrated evaluation pursued here: drift alarms, adaptation latency, incremental energy, and preservation of nominal-regime recognition on a physical edge testbed.
+
+\begin{table*}[t]
+\caption{Positioning of selected related approaches and DriftSense-PdM.}
+\label{tab:related}
+\centering\scriptsize\setlength{\tabcolsep}{4pt}\renewcommand{\arraystretch}{1.05}
+\begin{tabularx}{\textwidth}{@{}l X X@{}}
+\toprule
+\textbf{Work} & \textbf{Focus and evaluation} & \textbf{Difference from this study}\\
+\midrule
+Train++ \cite{b8} & Incremental classifier training on five MCU boards; reports time, memory, accuracy, and specification-based energy estimates. & No physical power profiling of a PdM update on an edge computer.\\
+EdgeFD \cite{b9} & Confidence-based drift detection and weight consolidation; evaluated on bearing data using an RTX 3090 and PyTorch. & Emphasizes algorithmic fault diagnosis rather than embedded-board energy measurement.\\
+OMS-MAB \cite{b10} & Bandit-based adaptive classifier selection across 20 benchmark datasets; reports accuracy, time, and model size. & Does not characterize a physical condition-monitoring edge pipeline.\\
+TinyEP \cite{b11} & Online learning to improve energy trace measurements on constrained devices. & Focuses on measurement accuracy, not the energy overhead of PdM adaptation.\\
+Federated learning \cite{b12} & Distributed training and aggregation across multiple nodes, including smart-building applications. & Addresses data locality and collaboration rather than single-node edge adaptation.\\
+This work & Persistence and KS alarms, OC-SVM refitting, whole-board power measurement, and nominal-regime retention on a Pi 5. & Integrates detection, latency, energy estimates, and predictive behavior in one physical testbed.\\
+\bottomrule
+\end{tabularx}
+\end{table*}
+
+\section{DriftSense-PdM Architecture and Evaluation}
+\subsection{Hardware and Acquisition}
+The physical and logical infrastructure is shown in Fig.~\ref{fig:architecture}. A 3-V smart fan with a directional propeller provides a repeatable mechanical fixture. The Nicla Sense ME measures triaxial acceleration, temperature, and humidity, while the Arduino Portenta C33 manages acquisition and forwards samples to the edge node over USB serial at 115200 baud. Three 10-nF capacitors across the motor terminals and a toroidal ferrite on the power supply reduce electromagnetic interference from the motor brushes, which had caused sensor freezing during preliminary tests. The edge node is a Raspberry Pi 5 with 8 GB LPDDR4X memory and a Broadcom BCM2712 processor containing four Cortex-A76 cores, operating up to 2.4 GHz. It runs 64-bit Raspberry Pi OS (Debian 13, kernel 6.12) with the default ondemand frequency governor. No other user workload was active. CPU temperature remained between 53 and 61~\textdegree C, and the throttling status register reported no throttling. Software versions were Python 3.13.5, NumPy 2.4.4, pandas 3.0.2, and scikit-learn 1.8.0 (libsvm solver). Timing benchmarks were pinned to core 3. The microcontrollers perform sensing and acquisition only; learning and inference measurements refer to the Raspberry Pi 5.
+
+\begin{figure*}[t]
+\centering
+\begin{tikzpicture}[
+ font=\footnotesize,
+ block/.style={draw,rounded corners,align=center,minimum height=0.9cm,text width=2.55cm,inner sep=4pt},
+ edge/.style={draw,rounded corners,align=center,minimum height=0.9cm,text width=2.9cm,inner sep=4pt},
+ data/.style={-{Latex[length=2mm]},thick}, monitor/.style={-{Latex[length=2mm]},dashed,thick},
+ node distance=7mm and 8mm]
+\node[block] (nicla) {\textbf{Sensing}\\Nicla Sense ME\\Acceleration, temperature, humidity};
+\node[block,right=of nicla] (portenta) {\textbf{Acquisition}\\Arduino Portenta C33\\Serial stream over USB};
+\node[edge,right=of portenta] (pi) {\textbf{Edge node: Raspberry Pi 5}\\Feature extraction\\OC-SVM inference\\DET1 persistence and DET2 KS test\\Periodic and event-triggered refitting\\Nominal anchor and validation gate};
+\node[block,right=of pi] (logs) {\textbf{Monitoring}\\Predictions, alarms, updates\\Post-processing};
+\draw[data] (nicla)--(portenta); \draw[data] (portenta)--(pi); \draw[data] (pi)--(logs);
+\node[block,below=8mm of pi,text width=2.9cm] (meter) {\textbf{Power measurement}\\FNIRSI FNB58\\Whole-board USB-C supply};
+\node[block,below=8mm of logs] (pc) {\textbf{Measurement PC}\\Power-meter logging};
+\draw[data] (meter.north)--node[right,font=\scriptsize]{5.1 V supply to Pi}(pi.south);
+\draw[monitor] (meter.east)--(pc.west);
+\end{tikzpicture}
+\caption{DriftSense-PdM sensing, acquisition, edge processing, adaptation, and power measurement. Recorded streams are replayed on the Raspberry Pi 5 for controlled comparisons.}
+\label{fig:architecture}
+\end{figure*}
+
+The FNIRSI FNB58 USB power-meter is placed between the 5.1-V supply and the Pi USB-C input and is logged by a separate PC. The measurement boundary therefore covers the whole Raspberry Pi 5 board, including its SoC, memory, PMIC, network interface, and board-powered cooling fan, but excludes the Nicla and Portenta sensing node. Per-window predictions, alarms, model updates, and power records are retained for post-processing. All strategy runs use recorded-stream replay on the Pi, not a fully live acquisition-adaptation loop; replay ensures that the compared strategies receive identical input sequences.
+
+\subsection{Features, Model, and Drift Detectors}
+Triaxial acceleration $\mathbf{a}(t)=[x(t),y(t),z(t)]^T$, temperature, and humidity are acquired at a nominal rate of 2~Hz. Within uninterrupted sessions, the observed sampling rate ranges from 1.84 to 1.91~Hz. The timestamps have 1-s resolution. D2 contains four concatenated acquisition sessions separated by gaps of 9, 172, and 68~s; D4 and D5 inherit the same timing structure. Six windows in each of these streams (windows 3, 4, 30, 31, 63, and 64) cross a gap and span 18--19, 181--182, and approximately 77~s, rather than the 9--12~s expected for contiguous windows. The stream is segmented into windows of $N=20$ samples with a step of 10 samples (50\% overlap), yielding 119 windows per scenario.
+
+Each window is represented by 26 features. The time-domain group contains the mean, standard deviation, minimum, maximum, root mean square (RMS), skewness, and kurtosis for each acceleration axis (21 features); for example, $x_{\mathrm{RMS}}=\sqrt{\frac{1}{N}\sum_{i=1}^{N}x_i^2}$. The spectral group contains one descriptor per axis, defined as the index of the largest nonzero component of the real FFT, $k_{\mathrm{peak}}=\arg\max_{1\leq k\leq N/2}|X_k|$ (3 features). The remaining two features are the mean temperature and humidity in each window.
+
+The FFT index is represented on the nominal 0.1-Hz grid derived from $f_s=2$~Hz, but is treated as a discrete DFT-bin label rather than a physical frequency estimate. This interpretation is necessary because the timestamps are irregular and some windows cross acquisition gaps. Ties are resolved by selecting the lowest index, a constant window is assigned zero, and no tapering window is applied. The nominal sampling rate gives a Nyquist limit of at most 1~Hz, below the rotor, blade-pass, and bearing frequencies relevant to vibration diagnosis. The descriptors instead capture slow changes, including gravity projection due to tilt or mounting, sensor offset, low-frequency motion, and enclosure temperature and humidity. The axis means drift by up to 15~LSB (approximately 3.7~mg) within the nominal D0 recording. Accordingly, the physical prototype evaluates edge condition monitoring under operating-regime and input-distribution changes, not vibration-based mechanical fault diagnosis. The external IMS evaluation uses high-rate vibration data sampled at 20.48~kHz.
+
+The anomaly detector is an RBF One-Class SVM trained only on nominal windows after standardization with a \texttt{StandardScaler}. The hyperparameters $\nu=0.05$ and $\gamma=1/d$ (scikit-learn \texttt{gamma='auto'}, where $d$ is the feature dimension) are fixed a priori. The parameter $\nu$ bounds the fraction of training errors and sets a lower bound on the fraction of support vectors during calibration; it does not guarantee a 5\% false-positive rate on unseen or future observations.
+
+The drift alarms are evaluated in separate runs, never jointly. DET1 monitors the OC-SVM output and alarms after $P=10$ consecutive outlier predictions ($\hat y=-1$), corresponding to approximately 50~s between the first and tenth anomalous decisions at the nominal 5.5-s window step. Any inlier prediction resets the persistence counter. DET2 monitors input drift by comparing the most recent $N_{\mathrm{test}}=20$ \texttt{AccX\_RMS} values against the nominal training sample with a two-sample Kolmogorov--Smirnov test. \texttt{AccX\_RMS} is a fixed acceleration-amplitude feature selected before evaluation, not selected by variance. Let $H_{\mathrm{RMS}}$ denote the corresponding reference sample from the nominal training set and $\mathcal W_t$ the rolling sample of the most recent $N_{\mathrm{test}}$ observations. DET2 alarms at $p<\alpha=10^{-3}$. Both detectors use a lockout of $L=50$ windows after an alarm, during which further alarms are suppressed. The operating parameters ($P=10$, $\alpha=10^{-3}$, $N_{\mathrm{test}}=20$, and $L=50$) were fixed before testing. Sensitivity analyses varied $P$, $\alpha$, $N_{\mathrm{test}}$, and $L$. Table~\ref{tab:sensitivity} summarizes the effects of $P$, $\alpha$, and $N_{\mathrm{test}}$, while the effect of $L$ on the number of A2 updates is reported in the accompanying results discussion. In particular, $P=10$ is retained as the pre-evaluation configuration, corresponding to approximately 50~s of persistent outlier decisions, not as an optimized value. These analyses describe operating trade-offs on the available data rather than selecting thresholds retrospectively.
+
+The adaptation policies are mutually exclusive (Algorithm~\ref{alg:adapt}). A0 keeps the nominal model static while still running the detectors for alarm logging. A1 refits the scaler and OC-SVM every $T_{A1}=50$ windows on the nominal training set plus the 20 most recent vectors; in the original implementation, nominal data are reloaded from disk at each update. A2 refits after a detector alarm using a circular buffer of the $B=20$ most recent vectors (about 110~s). It is a full refit, not an incremental update, and does not preserve previous support vectors. A1-buf uses only the recent buffer periodically, while A2-hist combines the nominal training set and recent buffer after an alarm. The A2-anchor variants include $K=20$ nominal anchors selected evenly from the training set. A validation gate accepts a candidate only if it correctly accepts at least $\tau=0.8$ of the nominal training windows not used for fitting (51 for A2-anchor-gate, 71 for A2-gate). A2 updates are skipped until the recent buffer is full. For periodic A1 policies, the stream index starts at one after the initial fit, so updates occur at $t=50,100,\ldots$.
+
+\begin{algorithm}[t]
+\caption{Edge adaptation logic (one detector per run)}
+\label{alg:adapt}
+\begin{algorithmic}[1]
+\Require Nominal set $H$; optional anchors $A_K\subset H$; strategy $s$; detector $d$; gate $g\in\{\mathrm{off},\mathrm{on}\}$
+\State $(S,M)\gets\textsc{Fit}(H)$; $c\gets0$; $\ell\gets0$; $\mathcal B\gets\emptyset$; $\mathcal W\gets\emptyset$
+\For{each feature vector $\mathbf x_t$}
+  \State Append $\mathbf x_t$ to $\mathcal B$ (retain last $B=20$); append $\mathrm{AccX}_{\mathrm{RMS}}$ to $\mathcal W$ (retain last $N_{\mathrm{test}}=20$)
+  \State $\hat y_t\gets M(S(\mathbf x_t))$
+  \If{$d=\mathrm{DET1}$}
+    \State Increment $c$ if $\hat y_t=-1$, otherwise reset $c$; set $a\gets(c\geq P)$
+  \Else
+    \State $a\gets(|\mathcal W|=N_{\mathrm{test}})\land(p_{\mathrm{KS}}(H_{\mathrm{RMS}},\mathcal W)<\alpha)$
+  \EndIf
+  \If{$\ell>0$}
+    \State $\ell\gets\ell-1$ \Comment{Suppress alarms during lockout}
+  \ElsIf{$a$}
+    \State Log alarm; $\ell\gets L=50$; reset $c$
+    \If{$s$ is in the A2 family and $|\mathcal B|=B$}
+      \State Select fit data: $\mathcal B$, $H\cup\mathcal B$, or $A_K\cup\mathcal B$ according to $s$
+      \State Fit candidate $(S',M')$
+      \If{$g=\mathrm{off}$ or nominal validation specificity $\geq\tau=0.8$}
+        \State Replace $(S,M)$ by $(S',M')$
+      \EndIf
+    \EndIf
+  \EndIf
+  \If{$s$ is in the A1 family and $t\bmod T_{A1}=0$}
+    \State Refit on $\mathcal B$ (A1-buf) or $H\cup\mathcal B$ (A1)
+  \EndIf
+\EndFor
+\end{algorithmic}
+\end{algorithm}
+
+\subsection{Controlled Scenarios}
+We evaluate one nominal regime and five controlled shifts (Table~\ref{tab:scenarios}): an ambient thermal ramp (D1), a step in commanded PWM (D2), synthetic sensor noise (D3), and two logical combinations (D4 and D5). None of the physical prototype scenarios contains a verified mechanical fault; the labels identify operating conditions rather than fault states. D3 and D5 add zero-mean Gaussian noise ($\sigma_c=0.15\,\mathrm{sd}(X_c)$) independently to the raw acceleration axes of D0 and D2, respectively, before feature extraction. No bias is added. D3 therefore preserves the full temporal D0 sequence with noise superimposed on the same source windows. D4 combines the acceleration channels of D2 with temperature and humidity from D1 and is a logical combination, not a physical recording. D1 and D2 are single physical trials recorded sequentially on the same day (D0, D2, D1), without an enforced stabilization period; D1 started 2~\textdegree C above the temperature at the end of D2. The six cases form a controlled empirical evaluation, not a full factorial design.
+
+\begin{table}[t]
+\caption{Characteristics of the controlled operating and perturbation scenarios.}
+\label{tab:scenarios}
+\centering\scriptsize\setlength{\tabcolsep}{2.2pt}
+\begin{tabularx}{\columnwidth}{@{}lXcccc@{}}
+\toprule
+\textbf{Scen.} & \textbf{Construction} & \textbf{Dur. (s)} & $f_{\mathrm{eff}}$ (Hz) & \textbf{Temp. ($^\circ$C)} & \textbf{AccZ mean$\pm$sd}\\
+\midrule
+D0 & Nominal, 50\% PWM & 653 & 1.84 & 19.7--19.1 & 1074.1$\pm$7.0\\
+D1 & Thermal ramp, hair dryer & 632 & 1.91 & 21.2--36.6 & 1226.6$\pm$9.3\\
+D2 & Step to 75\% PWM & 888 & 1.88 (1.36) & 19.1--19.6 & 1085.7$\pm$13.2\\
+D3 & D0 + Gaussian noise & D0 & 1.84 & D0 & 1074.1$\pm$7.1\\
+D4 & D2 acceleration, D1 environment & D2 & 1.88 (1.36) & D1 & 1085.7$\pm$13.2\\
+D5 & D2 + Gaussian noise & D2 & 1.88 (1.36) & D2 & 1085.7$\pm$13.4\\
+\bottomrule
+\end{tabularx}
+\end{table}
+
+\subsection{Evaluation Protocol}
+In every evaluation, the positive class is the shifted operating regime ($-1$) and the negative class is the nominal regime ($+1$). The labels identify operating conditions, not verified faults, in the physical prototype. The static screening and blocked-stream evaluations answer different questions and their metrics are not directly interchangeable.
+
+For static evaluation, D0 is split chronologically before fitting: 95 windows (80\%) train the scaler and candidate models, while 24 windows (20\%) are held-out as nominal test data. All 595 windows from D1--D5 are labeled shifted. Each scenario is evaluated together with the same 24 held-out nominal windows; D0 alone supports specificity but not shifted-class recall. The initial candidate comparison is descriptive screening, and the subsequent OC-SVM results are interpreted with possible model-selection optimism in mind.
+
+For adaptation, each scenario is embedded in a nominal--shifted--nominal stream so that recognition of both the changed regime and the return to nominal conditions can be evaluated. D0 is divided into consecutive 12-window blocks assigned cyclically to training, training, training, pre-shift, and post-shift roles, with one guard window removed at each role boundary (71 training, 22 pre-shift, and 21 post-shift windows). This avoids overlap between training and held-out windows while retaining nominal samples from different time positions. A strictly chronological 60/20/20 split is also used as a robustness check. D1 and D2 each contribute one physical recording, whereas D4 is a logical combination of the D2 acceleration channels and the D1 temperature and humidity channels, rather than an independently recorded physical stream. D3 and D5 each contribute 30 synthetic noise realizations. Noise realizations are averaged within each scenario before the five scenarios are weighted equally in the primary blocked-stream comparison.
+
+\section{Results and Discussion}
+We emphasize balanced accuracy (BA), the mean of sensitivity and specificity, and Matthews correlation coefficient (MCC), which uses all four confusion-matrix entries. Weighted F1 is reported for the IMS dataset. The static screening split (24 nominal, 595 shifted) and the blocked-stream adaptation evaluation answer different questions and are not directly interchangeable.
+
+\subsection{Static Detection and Feature Relevance}
+Table~\ref{tab:baseline} compares the static candidates on the imbalanced screening set. The OC-SVM accepts 10 of 24 held-out nominal windows (specificity 0.417; 95\% confidence interval 0.22--0.63), while Isolation Forest has perfect specificity but detects only 59 of 595 shifted windows. LOF has the highest BA (0.688), whereas OC-SVM has the highest MCC (0.174); these metrics therefore do not identify a clearly superior detector. The OC-SVM was selected after this static test comparison, so its test performance may be optimistic. Five-fold blocked nominal-only cross-validation gives AUC 0.657 for OC-SVM and 0.653 for Isolation Forest, a small difference of $0.004\pm0.055$. We retain OC-SVM as the common model for the adaptation study, not because the screening experiment proves it is the best detector, but because a single fixed model permits a controlled comparison of update policies.
+
+\begin{table}[t]
+\caption{Static detector performance (24 nominal and 595 shifted windows).}
+\label{tab:baseline}
+\centering\scriptsize\setlength{\tabcolsep}{2.2pt}
+\begin{tabular}{lrrrrrr}
+\toprule
+\textbf{Model} & \textbf{TP/FN/FP/TN} & \textbf{Prec.} & \textbf{Rec.} & \textbf{Spec.} & \textbf{BA} & \textbf{MCC}\\
+\midrule
+ISF & 59/536/0/24 & 1.000 & .099 & 1.000 & .550 & .065\\
+LOF & 372/223/6/18 & .984 & .625 & .750 & .688 & .149\\
+OC-SVM & 526/69/14/10 & .974 & .884 & .417 & .650 & .174\\
+Always shifted & 595/0/24/0 & .961 & 1.000 & .000 & .500 & .000\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Feature ablation is summarized in Table~\ref{tab:ablation}. Excluding D3 from the mean, time-only features obtain mean AUC 0.939, slightly above time-plus-spectral features (0.926), while spectral descriptors alone provide limited separability (0.595). The results do not demonstrate that the spectral descriptors add predictive information beyond the time-domain group at this sampling rate. The high D3 spectral-only AUC (0.721, versus 0.192 for time only) is exploratory: D3 reuses the full D0 timeline, and clean D0 windows at corresponding positions are often flagged. Temperature and humidity help on D1 and D4 but not D2 and D5, where removing them raises AUC from about 0.73 to approximately 0.90. This supports interpreting the environmental features as regime-specific context rather than universally useful indicators.
+
+\begin{table}[t]
+\caption{OC-SVM ROC-AUC by feature subset (mean excludes D3).}
+\label{tab:ablation}
+\centering\scriptsize\setlength{\tabcolsep}{2.8pt}
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Features} & \textbf{D1} & \textbf{D2} & \textbf{D4} & \textbf{D5} & \textbf{Mean}\\
+\midrule
+All (26) & 1.000 & .730 & 1.000 & .746 & .869\\
+Time + spectral & 1.000 & .895 & .895 & .912 & .926\\
+Time only & 1.000 & .922 & .922 & .913 & \textbf{.939}\\
+Spectral only & .696 & .497 & .497 & .690 & .595\\
+Environment only & 1.000 & .089 & 1.000 & .089 & .545\\
+Time + environment & 1.000 & .718 & 1.000 & .699 & .854\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\subsection{Drift Detection and False Alarms}
+Detection delays are shown in Table~\ref{tab:delays}. D1 and D2 (physical) and D4 (logical combination) are single trials; D3 and D5 use 30 noise realizations. D3 detections remain confounded by the shared nominal timeline. The nominal exposure available for false-alarm assessment is very short (Table~\ref{tab:falsealarms}), so no reliable hourly rate can be estimated. A within-sample check on D0 produced 18 windows with $p<10^{-3}$ and 33 with $p<10^{-2}$ among 100 tests, illustrating temporal drift rather than independent false-alarm exposure.
+
+\begin{table}[t]
+\caption{Detection delay in decision windows.}
+\label{tab:delays}
+\centering\scriptsize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lcc}
+\toprule
+\textbf{Scenario} & \textbf{DET1} & \textbf{DET2}\\
+\midrule
+D1 / D2 / D4 (single) & 9 / 16 / 9 & 9 / 7 / 7\\
+D3 (30 runs) & 111.4$\pm$14.2 (5/30)$^\dagger$ & 101.0$\pm$0.0 (30/30)$^\dagger$\\
+D5 (30 runs) & 17.7$\pm$0.9 & 6.6$\pm$0.5\\
+\bottomrule
+\multicolumn{3}{l}{\scriptsize $^\dagger$ D3 shares the D0 source timeline.}
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\caption{Observed false alarms and nominal exposure at risk.}
+\label{tab:falsealarms}
+\centering\scriptsize\setlength{\tabcolsep}{2.8pt}
+\begin{tabular}{llccc}
+\toprule
+\textbf{Protocol} & \textbf{Detector} & \textbf{Alarms} & \textbf{Decisions} & \textbf{Exposure}\\
+\midrule
+Blocked & DET1 & 0 & 14 & 75 s\\
+Blocked & DET2 & 0 & 3 & 16 s\\
+Chronological & DET1 & 1 & 1 & 5 s\\
+Chronological & DET2 & 0 & 5 & 26 s\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+For D2, DET2 alarms at source window 7, 56~s after the shifted-segment start and 23~s after acquisition restart. The KS $p$-value remained near 0.021 before and across the gap, then fell to 0.0056, 0.0012, and 0.00022 in the first three post-restart windows. Because the PWM event was not timestamped, the delay cannot be attributed to the PWM step alone. The elapsed delays are 103~s for DET1 and 56~s for DET2. Sensitivity analysis (Table~\ref{tab:sensitivity}) shows that $P=5$ detects all tested shifts with no observed alarm on the limited nominal exposure, whereas the a priori $P=10$ misses some D3 realizations. Selecting $P=5$ after inspecting these results would be post hoc, and the nominal exposure is too short to establish a false-alarm advantage. DET2 detects the tested shifts across $\alpha=10^{-4}$ to $5\times10^{-2}$, with delay falling from 27.6 to 9.2 windows as $\alpha$ increases. A setting of $P=3$ or $N_{\mathrm{test}}=10$ produces a nominal alarm. Longer lockouts reduce the number of A2 updates: increasing $L$ from 25 to 100 reduces the mean update count from 4.0 to 1.6 for DET1 and from 4.2 to 1.8 for DET2. We retain $L=50$ as the pre-evaluation operating setting. Taken together, the sensitivity results describe operating trade-offs on the available data; the limited nominal exposure does not support a reliable false-alarm guarantee.
+
+\begin{table}[t]
+\caption{Detector sensitivity on blocked streams (10 noise realizations for D3/D5).}
+\label{tab:sensitivity}
+\centering\scriptsize\setlength{\tabcolsep}{3pt}
+\begin{tabular}{lccccc}
+\toprule
+\textbf{Setting} & \textbf{Value} & \textbf{Detect.} & \textbf{Delay} & \textbf{FA} & \textbf{A2 upd.}\\
+\midrule
+DET1 $P$ & 3 & 1.00 & 50.8$^*$ & 1 & 3.0\\
+ & 5 & 1.00 & 23.9 & 0 & 2.7\\
+ & 10 & .84 & 33.9 & 0 & 2.4\\
+ & 15 / 20 & .80 & 18.0 / 23.0 & 0 & 2.4 / 1.8\\
+DET2 $\alpha$ & $10^{-4}$ & 1.00 & 27.6 & 0 & 2.6\\
+ & $10^{-3}$ & 1.00 & 26.1 & 0 & 2.6\\
+ & $10^{-2}$ & 1.00 & 21.1 & 0 & 2.7\\
+ & $5\times10^{-2}$ & 1.00 & 9.2 & 0 & 2.8\\
+DET2 $N_{\rm test}$ & 10 / 20 / 30 & 1.00 & 54.2$^*$ / 26.1 / 37.0 & 1 / 0 / 0 & 3.0 / 2.6 / 2.6\\
+\bottomrule
+\multicolumn{6}{l}{\scriptsize $^*$ Inflated by a nominal alarm before the shifted segment.}
+\end{tabular}
+\end{table}
+
+\subsection{Edge Computational and Energy Cost}
+Table~\ref{tab:cost} reports update measurements on the Pi 5. With matched training sets of 139 vectors, recent-buffer refitting takes 2.86 ms and history-plus-buffer refitting 3.55 ms (1.24$\times$). Reloading nominal data from disk raises this to 6.65 ms. Thus, much of the latency difference reflects data preparation and disk I/O, not the update trigger. The benchmark used 200 repetitions per condition, randomized on one pinned core. A separate $2\times2$ stream replay crossed periodic versus alarm-triggered activation with buffer-only versus history-plus-buffer fitting; it showed that latency followed training data, while activation determined update frequency. In the 119-window replay, periodic activation produced 2.0 updates per stream versus 0.92 for alarm-triggered refitting; cumulative adaptation latency was 13.3 ms with periodic disk reload, 7.1 ms with history in memory, and 2.3 ms for localized refitting. Peak Python allocations stayed below 0.31 MiB and whole-process RSS below 186 MiB.
+
+\begin{table}[t]
+\caption{Inference and adaptation cost on the Raspberry Pi 5.}
+\label{tab:cost}
+\centering\scriptsize\setlength{\tabcolsep}{2.3pt}
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Operation} & \textbf{Vectors} & \textbf{Median [p95,p99] ms} & \textbf{Energy mJ} & \textbf{Peak KiB}\\
+\midrule
+Inference & 1 & 1.36 & 2.67$\pm$.14 & --\\
+A2 buffer refit & 20 & 2.55 [2.83,3.26] & 5.07$\pm$.21 & 43\\
+A2, matched $N$ & 139 & 2.86 [3.16,4.07] & 5.95$\pm$.31 & --\\
+A1, history in memory & 139 & 3.55 [3.92,4.42] & 7.38$\pm$.08 & 163\\
+A1, history from disk & 139 & 6.65 [7.10,9.91] & 12.93$\pm$.63 & 305\\
+Anchor + gate & 40+51$^\dagger$ & 4.20 [4.61,5.35] & $\approx$8.5$^\ddagger$ & --\\
+\bottomrule
+\multicolumn{5}{l}{\scriptsize $^\dagger$ Fit + validation vectors. $^\ddagger$ Estimated as time $\times$ 2.02 W, not directly metered.}
+\end{tabular}
+\end{table}
+
+Energy was sampled by the FNB58 at an effective 98.2~Hz, producing 143,156 samples over 24.3~min without reconnection. Five randomized rounds of 30-s operation blocks were separated by 20-s idle blocks and preceded by 60~s of idle. Block boundaries were aligned to meter records within 0.2~s, and 2~s were trimmed from each block edge. The mean adjacent idle power was subtracted from each operation block, and incremental block energy was divided by the number of completed operations. These values are estimates per operation derived from repeated blocks, not direct measurements of isolated update events. The board draws 3.21~W at idle and approximately 5.2~W with one core busy. At 2~Hz, periodic refitting with disk reload adds an estimated 0.19~J/h, compared with approximately 11.5~kJ/h of board idle energy. Thus, adaptation overhead is small relative to baseline board consumption; the dominant trade-off is predictive behavior. The gated update (fit + validation) takes 4.20~ms, including about 1.15~ms for validation, and the retained nominal set (20 anchors and 51 validation windows) occupies 14.8~KB. The approximately 8.5~mJ gate energy is inferred from runtime and measured incremental power, not metered separately.
+
+\subsection{Predictive Performance and Nominal Retention}
+Table~\ref{tab:strategies} is the primary comparison: BA and MCC are averaged first over noise realizations within each scenario and then equally across D1--D5. The static model reaches BA 0.717 and MCC 0.523. Every unprotected adaptive policy scores lower for both detectors (BA 0.582--0.668; MCC 0.166--0.323). For context, the static model's per-scenario results are detailed in Table~\ref{tab:static_scenarios}; D3 is confounded by the D0 timeline.
+
+\begin{table}[t]
+\caption{Static model BA and MCC across scenarios (24 held-out D0 + 119 scenario windows).}
+\label{tab:static_scenarios}
+\centering\scriptsize
+\begin{tabular}{@{}lccc@{}}
+\toprule
+\textbf{Test set} & \textbf{TP/FN/FP/TN} & \textbf{BA} & \textbf{MCC}\\
+\midrule
+D0 + D1 & 119/0/14/10  & .708 & .611\\
+D0 + D2 & 115/4/14/10  & .692 & .482\\
+D0 + D3 & 56/63/14/10  & .444 & -.084\\
+D0 + D4 & 119/0/14/10  & .708 & .611\\
+D0 + D5 & 117/2/14/10  & .700 & .539\\
+Global  & 526/69/14/10 & .650 & .174\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\caption{Scenario-averaged performance on blocked streams.}
+\label{tab:strategies}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{0pt}
+\begin{tabular*}{\columnwidth}{@{\extracolsep{\fill}}lcccccc@{}}
+\toprule
+ & \multicolumn{3}{c}{\textbf{DET1}} & \multicolumn{3}{c}{\textbf{DET2}}\\
+\cmidrule(lr){2-4}\cmidrule(lr){5-7}
+\textbf{Strategy} & \textbf{BA} & \textbf{MCC} & \textbf{Ret.}$^\dagger$ & \textbf{BA} & \textbf{MCC} & \textbf{Ret.}$^\dagger$\\
+\midrule
+A0, static            & .717 & .523 & .429 & .717 & .523 & .429\\
+A1, hist.\ + buffer   & .658 & .300 & .610 & .658 & .300 & .610\\
+A1-buf, recent only   & .612 & .273 & .061 & .612 & .273 & .061\\
+A2, recent only       & .606 & .271 & .072 & .582 & .221 & .000\\
+A2-hist, hist.\ + buf.& .668 & .323 & .562 & .635 & .256 & .570\\
+A2-anchor, no gate    & .608 & .216 & .341 & .583 & .166 & .356\\
+\midrule
+A2-gate               & .717 & .523 & .429 & .717 & .523 & .429\\
+A2-anchor-gate        & \textbf{.731} & \textbf{.543} & .486 & \textbf{.731} & \textbf{.543} & .486\\
+\midrule
+Always shifted        & .500 & .000 & .000 & .500 & .000 & .000\\
+\bottomrule
+\end{tabular*}
+
+\vspace{2pt}
+\parbox{\columnwidth}{\scriptsize $^\dagger$ Specificity on held-out nominal windows after the shifted segment.}
+\end{table}
+
+In the return-to-nominal stream, DET1 specificity is 0.429 for the static model, 0.061 for A1-buf, and 0.072 for A2. Retaining nominal history raises it to 0.610 for A1 and 0.562 for A2-hist, indicating that the training data used for refitting strongly affect recognition of the earlier nominal regime. These held-out return windows come from the same recording, not a new physical session. The relative ordering of the unprotected policies also changes with detector and update timing; consequently, no unprotected strategy is identified as universally best.
+
+The validation gate was evaluated with and without nominal anchors. A2-anchor-gate fits a candidate using 20 recent vectors and 20 nominal anchors selected across the initial nominal training set; A2-gate uses only the recent buffer. A candidate replaces the current model only if its specificity on the nominal training windows not used for fitting (51 with anchors, 71 without) is at least 0.8. The A2-anchor-gate policy reaches BA 0.731 and MCC 0.543, compared with 0.717 and 0.523 for static, and its specificity on returning nominal windows is 0.486 versus 0.429 for static. However, the gate accepts only 3 of 207 candidate updates across both detectors: two in D1, a single physical thermal trial, and one in a single D5 noise realization. The gain over the static model is concentrated in D1. All three accepted buffers still contained nominal windows. The aggregate result therefore shows conservative screening with performance close to static, rather than broadly effective adaptation. Without anchors, the gate rejects every recent-buffer candidate; under the strictly chronological robustness split, all candidates are rejected.
+
+We also assessed the six gap-crossing windows in D2, D4, and D5. Removing them changes the DET1 static result to BA/MCC 0.718/0.525 and aggregate gate results to 0.752/0.561 for DET1 and 0.732/0.545 for DET2. Scenario effects are not uniform: after exclusion, DET1 gate MCC is 0.061 below static in D2 and 0.146 above static in D4. The static model remains above every unprotected policy (MCC 0.525 versus a maximum of 0.388). The A1-buffer result also changes after removing six windows, but control runs show this is caused by the shift in periodic update timing; the gate changes in D2 and D4 are specifically associated with removing the gap-crossing windows. The sensitivity replay removes each crossing window from the detector input, model buffer, and decision stream without interpolation. These windows account for 192 of 10,206 decisions per detector and strategy.
+
+\subsection{External Bearing Evaluation: NASA IMS}
+We replayed test 2, bearing 1, from the NASA IMS bearing dataset \cite{ims_dataset}. Each snapshot contains 20,480 samples collected over 1~s, with one snapshot recorded every 10~min. Thirteen features are extracted from channel 1: mean, standard deviation, RMS, minimum, maximum, peak-to-peak amplitude, skewness, kurtosis, crest factor, peak frequency, and band energies over 0--1, 1--5, and 5--10~kHz. Fault labels are derived independently of these features. The outer-race fault onset is the first snapshot for which the envelope-spectrum amplitude at BPFO (approximately 236.4~Hz) and its first two harmonics remain more than three standard deviations above the first-day level for six consecutive snapshots. This gives onset at snapshot 532 (about day 3.7), approximately 75~h before the run ended; the onset is unchanged for thresholds of 2--5 standard deviations and persistence lengths of 3--12 snapshots. The model is trained on the first 24~h and evaluated on the remaining 840 snapshots. Figure~\ref{fig:ims} shows the fault progression and DET1 response; Table~\ref{tab:ims} compares adaptation policies.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=\columnwidth]{figures/ims_stream_column.pdf}
+\caption{IMS test 2, bearing 1. Top: envelope at the outer-race frequency (label only). Bottom: DET1 fault flags. Shading marks training; dashed line marks fault onset.}
+\label{fig:ims}
+\end{figure}
+
+\begin{table}[htbp]
+\caption{Strategy performance on NASA IMS test 2, bearing 1.}
+\label{tab:ims}
+\centering \scriptsize \setlength{\tabcolsep}{2.5pt}
+\begin{tabular}{lcccc}
+\toprule
+\textbf{Strategy} & \textbf{Weighted F1} & \textbf{\makecell{Spec.\\before fault}} & \textbf{\makecell{Recall\\last 24 h}} & \textbf{\makecell{Updates\\acc. / rej.}} \\
+\midrule
+A0 (static) & 0.906 / 0.906 & 0.799 / 0.799 & 1.000 / 1.000 & 0 / 0 \\
+A1 & 0.896 / 0.896 & 0.796 / 0.796 & 0.986 / 0.986 & 16 / 0 \\
+A1-buf & 0.667 / 0.667 & 0.369 / 0.369 & 0.993 / 0.993 & 16 / 0 \\
+A2 & 0.900 / 0.809 & 0.799 / 0.621 & 0.993 / 0.986 & 9 to 10 / 0 \\
+A2-hist & 0.894 / 0.886 & 0.799 / 0.794 & 0.986 / 0.986 & 9 to 10 / 0 \\
+A2-anchor-gate & 0.906 / 0.906 & 0.799 / 0.799 & 1.000 / 1.000 & 0 / 9 to 10 \\
+\midrule
+\multicolumn{5}{l}{\scriptsize First three metrics: DET1 / DET2; updates: accepted / rejected.} \\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Both detectors flagged the envelope-defined onset within 1.5 h (DET1) and 0.5 h (DET2). DET1 had no alarm in the 65 h before onset; DET2 raised one pre-fault alarm (0.37/day). Recall in the final 24 h remained at least 0.97 for every policy. Adaptation mainly affected nominal recognition: A1-buf reduced pre-fault specificity from 0.80 to 0.37, while a DET2 false alarm triggered an A2 update that reduced it to 0.62. The gate rejected every candidate. This is one external run-to-failure record, using a different sensor and sampling rate; the physical prototype itself was not tested with a verified fault.
+
+\section{Conclusions}
+This study examined whether computationally efficient edge adaptation can preserve recognition of nominal and shifted operating regimes under changing operating conditions. On the Raspberry Pi 5, individual refits take 2.55--6.65~ms, with estimated incremental energy costs of 5.07--12.93~mJ for the measured operations. The computational cost is small relative to the board's baseline power consumption. The more consequential result is predictive: across the blocked evaluation streams, the static model achieves BA 0.717 and MCC 0.523, while every unprotected adaptive policy scores lower under both drift detectors.
+
+The return-to-nominal experiment shows that the data used for refitting matter. Recent-only policies substantially reduce recognition of previously observed nominal conditions, whereas policies retaining nominal history preserve more of that regime. A validation gate combined with a 20-window nominal anchor achieves aggregate performance close to the static baseline (BA 0.731, MCC 0.543), but accepts only 3 of 207 candidate updates, with the gain concentrated in one thermal trial. The result supports nominal reference data and candidate validation as useful controls, while showing that the evaluated gate is conservative and does not yet provide broadly effective adaptation.
+
+The external NASA IMS evaluation adds evidence from a separately labeled bearing-fault progression: both detectors flag the envelope-defined onset within 0.5--1.5~h, approximately 75~h before the end of the run. This remains a single external run-to-failure record and does not substitute for verified-fault evaluation on the physical prototype. Overall, low update cost alone is not sufficient for reliable adaptation; the data retained during refitting and the validation of candidate updates are important determinants of predictive stability.
+
+\subsection{Scope and Validity Considerations}
+The evidence is bounded by the following characteristics of the evaluation. The physical setup uses one small-fan fixture and single physical recordings for D1 and D2; the recordings were collected sequentially without an enforced stabilization period. D4 is a logical combination, while D3 and D5 are synthetic perturbations with 30 noise realizations. D3 reuses the complete D0 timeline, and approximately two thirds of its apparent detections occur at positions where clean D0 is also flagged; its absolute noise-detection result is therefore confounded by temporal drift in the nominal recording.
+
+The nominal acquisition rate of 2~Hz cannot represent mechanical vibration harmonics. The spectral features are DFT-bin indicators, not physical frequency estimates. Six windows in each D2, D4, and D5 stream cross acquisition gaps, and excluding them changes some scenario-level results, particularly for the validation gate. The return-to-nominal windows are held-out from the same original recording, not acquired in a new physical session. The blocked protocol provides only 75~s of nominal exposure at risk for DET1 and 16~s for DET2, which is insufficient to estimate reliable false-alarm rates. The KS test also compares overlapping windows, so adjacent observations are temporally dependent and nominal $p$-values should be treated as operational thresholds rather than calibrated significance levels.
+
+OC-SVM selection followed an initial static comparison, introducing possible selection optimism; nominal-only cross-validation showed only a small AUC difference relative to Isolation Forest. A replay comparison across environments differed by one window in 16 of 1008 runs due to tied spectral maxima and numerical differences. Energy measurements cover the whole Raspberry Pi 5 board but exclude the sensing node; the gated-update energy is inferred from runtime and measured incremental power rather than directly metered. Finally, all adaptation experiments use recorded-stream replay rather than a fully live acquisition and update loop. The NASA IMS result uses one run-to-failure record with a different sensor and sampling rate, and the physical prototype itself was not tested with a verified mechanical fault.
+
+\subsection{Future Work}
+Future work should collect longer nominal recordings and independent physical trials across a wider range of operating regimes, including return-to-nominal sequences and verified faults on the prototype. Higher-rate vibration acquisition is needed for features that represent mechanical frequency components. Longer nominal exposure is also required to characterize false-alarm behavior, while adaptation should be evaluated during live acquisition. The validation gate should be tested with mechanisms that can accept benign operating changes, such as operator-confirmed labels, adaptive thresholds, or weighted nominal anchors. Reproducibility across processor architectures and numerical libraries should also be assessed, including deterministic handling of tied spectral maxima. Longer-term extensions include industrial interfaces such as OPC~UA and maintenance-management systems; the present prototype has not undergone a functional-safety assessment and makes no claim of conformity to IEC~61508 or any Safety Integrity Level.
+
+\section*{Acknowledgment}
+The authors thank Fundação para a Ciência e Tecnologia (FCT) within the R\&D Unit Project Scope UID/00319/2025, Centro ALGORITMI (ALGORITMI/UM) and the ANIMA Institute for supporting this work.
+
+\begin{thebibliography}{00}
+\bibitem{b2} Y. Maher and B. Danouj, ``Survey on deep learning applied to predictive maintenance,'' \emph{International Journal of Electrical and Computer Engineering}, vol. 10, no. 6, pp. 5592--5598, Dec. 2020, doi: 10.11591/ijece.v10i6.pp5592-5598.
+\bibitem{b3} {\L}. Pawlik, ``Mitigating concept drift in wind turbine prognostics using dynamic feature engineering and chronological validation,'' \emph{IEEE Access}, vol. 14, pp. 44491--44502, 2026, doi: 10.1109/ACCESS.2026.3676340.
+\bibitem{b4} F. Farbiz, S. Aggarwal, T. K. Maszczyk, M. S. Habibullah, and B. Hamadicharef, ``Reliability-improved machine learning model using knowledge-embedded learning approach for smart manufacturing,'' \emph{Journal of Intelligent Manufacturing}, vol. 36, no. 7, pp. 4941--4962, 2025, doi: 10.1007/s10845-024-02482-4.
+\bibitem{b6} O. Abozaid, B. Selim, and B. Jaumard, ``Adaptive embedded machine learning on IoT devices: A review,'' in \emph{Proc. International Telecommunications Conf. (ITC-Egypt)}, 2025, pp. 553--560, doi: 10.1109/ITC-Egypt66095.2025.11186607.
+\bibitem{b5} J. Antony, D. Jalu\v{s}i\'{c}, S. Bergweiler, {\'A}. Hajnal, V. {\v{Z}}labravec, M. Em\H{o}di, D. Strbad, T. Legler, and A. C. Marosi, ``Adapting to changes: A novel framework for continual machine learning in industrial applications,'' \emph{Journal of Grid Computing}, vol. 22, no. 4, Art. no. 71, 2024, doi: 10.1007/s10723-024-09785-z.
+\bibitem{b9} C. Jiao, M. Fengjian, L. Zuohong, and T. Jianhua, ``EdgeFD: An edge-friendly drift-aware fault diagnosis system for industrial IoT,'' arXiv:2310.04704, 2023.
+\bibitem{b7} S. Disabato and M. Roveri, ``Tiny machine learning for concept drift,'' \emph{IEEE Transactions on Neural Networks and Learning Systems}, vol. 35, no. 6, pp. 8470--8481, Jun. 2024, doi: 10.1109/TNNLS.2022.3229897.
+\bibitem{b8} B. Sudharsan, P. Yadav, J. G. Breslin, and M. I. Ali, ``Train++: An incremental ML model training algorithm to create self-learning IoT devices,'' in \emph{Proc. 2021 IEEE SmartWorld}, 2021, doi: 10.1109/SWC50871.2021.00023.
+\bibitem{b10} J. Wilson, S. Chaudhury, and B. Lall, ``Multi-armed bandit based online model selection for concept-drift adaptation,'' \emph{Expert Systems}, vol. 41, no. 9, Art. no. e13626, 2024, doi: 10.1111/exsy.13626.
+\bibitem{b12} M. R. A. Berkani, A. Chouchane, Y. Himeur, A. Ouamane, S. Miniaoui, S. Atalla, W. Mansoor, and H. Al-Ahmad, ``Advances in federated learning: Applications and challenges in smart building environments and beyond,'' \emph{Computers}, vol. 14, no. 4, Art. no. 124, 2025, doi: 10.3390/computers14040124.
+\bibitem{b11} K. M\"uller, J. Weidner, N. Franchi, and P. W\"agemann, ``TinyEP: TinyML-enhanced energy profiling for extreme edge devices,'' \emph{IEEE Access}, vol. 12, pp. 193747--193762, 2024, doi: 10.1109/ACCESS.2024.3520089.
+\bibitem{ims_dataset} J. Lee et al., ``Bearing data set,'' NASA Prognostics Data Repository, NASA Ames Research Center, 2007. [Online]. Available: \url{https://data.nasa.gov/dataset/ims-bearings}
+\end{thebibliography}
+
+\end{document}
