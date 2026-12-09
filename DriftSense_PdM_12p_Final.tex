@@ -21,6 +21,7 @@
 
 % TikZ, acronyms, and links
 \usepackage{url}
+\usepackage{needspace}
 \usepackage{tikz}
 \usetikzlibrary{arrows.meta, positioning, calc, fit, backgrounds}
 \usepackage[nolist]{acronym}
@@ -221,8 +222,8 @@ The physical and logical infrastructure of DriftSense-PdM is summarized in Fig.~
       {A1 timer: $t \bmod 50 = 0$};
 
 % detector inputs, tapped from the data lane
-\draw[ctrl] (inf.south) -- ++(0,-0.75) -| node[lbl, pos=0.25, below] {$\hat{y}_t$ (DET1)} ([xshift=6mm]det.north);
-\draw[ctrl] (feat.south) -- ++(0,-0.35) -| node[lbl, pos=0.3, above] {AccX\_RMS (DET2)} ([xshift=-6mm]det.north);
+\draw[data] (inf.south) -- ++(0,-0.75) -| node[lbl, pos=0.25, below] {$\hat{y}_t$ (DET1)} ([xshift=6mm]det.north);
+\draw[data] (feat.south) -- ++(0,-0.35) -| node[lbl, pos=0.3, above] {AccX\_RMS (DET2)} ([xshift=-6mm]det.north);
 
 \draw[ctrl] (det) -- node[lbl, above] {alarm} (lock);
 \draw[ctrl] (lock) -- node[lbl, above, align=center] {A2\\[-2pt]family} (refit);
@@ -279,7 +280,7 @@ The physical and logical infrastructure of DriftSense-PdM is summarized in Fig.~
 
 \textbf{Physical sensing node:} The sensing setup uses a 3V smart fan with a directional propeller to provide a repeatable mechanical test fixture. The Nicla Sense ME records triaxial acceleration ($AccX$, $AccY$, and $AccZ$), temperature, and humidity. The Arduino Portenta C33 manages acquisition and forwards the sensor stream to the edge node over a serial USB connection. To reduce electromagnetic interference from the DC motor brushes, which had caused sensor freezing, an analog filter was installed using three 10~nF ceramic capacitors across the motor terminals and a toroidal ferrite on the power supply.
 
-\textbf{Edge Computing Node:} The edge node is a Raspberry Pi 5 (8~GB LPDDR4X, Broadcom BCM2712, 4$\times$ Cortex-A76 up to 2.4~GHz) running 64-bit Raspberry Pi OS (Debian 13, kernel 6.12), with the default \texttt{ondemand} frequency governor (1.5 to 2.4~GHz, dynamic) and a PWM cooling fan installed on the board. The fan control configuration was not logged, and no other user workload was active. It ingests the serial stream (USB, 115200~baud), extracts features, performs OC-SVM inference and executes the adaptation policies. For the experiments reported here, the logged stream was replayed on the Pi, so that every strategy processes identical data. The software stack is Python 3.13.5, NumPy 2.4.4, pandas 3.0.2 and scikit-learn 1.8.0 \cite{pedregosa2011sklearn} (libsvm solver). Timing benchmarks are pinned to a single core (core 3). CPU temperature stayed between 53 and 61~\textdegree C during the timing benchmarks and the energy operation blocks (47 to 52~\textdegree C in idle blocks), and \texttt{vcgencmd get\_throttled} reported no throttling during any measurement. All learning and inference costs reported in this study were measured on this node, not on the microcontrollers (Portenta C33 or Nicla Sense ME), which are dedicated to acquisition.
+\textbf{Edge Computing Node:} The edge node is a Raspberry Pi 5 (8~GB LPDDR4X, Broadcom BCM2712, 4$\times$ Cortex-A76 up to 2.4~GHz) running 64-bit Raspberry Pi OS (Debian 13, kernel 6.12), with the default \texttt{ondemand} frequency governor (1.5 to 2.4~GHz, dynamic) and a PWM cooling fan installed on the board. The fan control configuration was not logged, and no other user workload was active. It ingests the serial stream (USB, 115200~baud), extracts features, performs OC-SVM inference and executes the adaptation policies. For the experiments reported here, the logged stream was replayed on the Pi, so that every strategy processes identical data. The software stack is Python 3.13.5, NumPy 2.4.4, pandas 3.0.2 and scikit-learn 1.8.0 \cite{pedregosa2011sklearn} (libsvm solver) and SciPy 1.17.1 \cite{virtanen2020scipy}. Timing benchmarks are pinned to a single core (core 3). CPU temperature stayed between 53 and 61~\textdegree C during the timing benchmarks and the energy operation blocks (47 to 52~\textdegree C in idle blocks), and \texttt{vcgencmd get\_throttled} reported no throttling during any measurement. All learning and inference costs reported in this study were measured on this node, not on the microcontrollers (Portenta C33 or Nicla Sense ME), which are dedicated to acquisition.
 
 \textbf{Power measurement and logging:} An FNIRSI FNB58 USB power meter is placed between the 5.1~V supply and the Raspberry Pi 5 USB-C input. The measurement therefore covers the whole board, including the SoC, memory, PMIC, network interface, and cooling fan powered by the board. The sensing node is not included in the energy measurements. The meter is logged by a separate PC. Per-window predictions, alarms, model updates, and power records are retained for post-processing.
 
@@ -643,7 +644,7 @@ We also assessed sensitivity to the six windows that cross acquisition gaps in D
 \subsection{Verified Bearing Fault (NASA IMS)}\label{sec:ims}
 
 To test the pipeline on a verified mechanical fault, we replayed test~2 of the IMS bearing dataset \cite{ims_dataset}, in which bearing~1 developed an outer race failure after about 7~days at 2000~rpm. 
-Each snapshot contains 20,480 samples collected over 1~s, and one snapshot is recorded every 10~min. The 13 features extracted from channel~1 include the mean, standard deviation, RMS, minimum, maximum, peak to peak amplitude, skewness, kurtosis, crest factor, peak frequency, and band energies from 0 to 1, 1 to 5, and 5 to 10~kHz. Fault labels are derived independently of these inputs: the onset is the first snapshot from which the envelope spectrum amplitude at the outer race defect frequency (BPFO $\approx$ 236.4~Hz) and its first two harmonics stays more than three standard deviations above the first day level for six consecutive snapshots. This places the onset at approximately day 3.7 (snapshot 532), 75~h before the end of the test, unchanged for thresholds of 2 to 5 standard deviations and runs of 3 to 12 snapshots. The model is trained on the first 24~h, and Algorithm~\ref{alg:adaptation} runs on the remaining 840 snapshots with the parameters of Sec.~\ref{sec:drift_logic} unchanged (one step corresponds to 10~min). The IMS fault progression and DET1 alarm response are shown in Fig.~\ref{fig:ims}; performance across strategies is summarized in Table~\ref{tab:ims}.
+Each snapshot contains 20,480 samples collected over 1~s, and one snapshot is recorded every 10~min. The 13 features extracted from channel~1 include the mean, standard deviation, RMS, minimum, maximum, peak to peak amplitude, skewness, kurtosis, crest factor, peak frequency, and band energies from 0 to 1, 1 to 5, and 5 to 10~kHz. Fault labels are derived independently of these inputs: the onset is the first snapshot from which the envelope spectrum amplitude at the outer race defect frequency (BPFO $\approx$ 236.4~Hz) and its first two harmonics stays more than three standard deviations above the first day level for six consecutive snapshots. This places the onset at approximately day 3.7 (snapshot 532), 75~h before the end of the test, unchanged for thresholds of 2 to 5 standard deviations and runs of 3 to 12 snapshots. The test~2 record contains 984 snapshots (12 to 19 February 2004), spaced exactly 10~min apart with no missing intervals, and each file contains 20,480 samples; none is excluded. The model is trained on the first 24~h (144 snapshots), and Algorithm~\ref{alg:adaptation} runs on the remaining 840 snapshots (388 before and 452 from the fault onset) with the parameters of Sec.~\ref{sec:drift_logic} unchanged (one step corresponds to 10~min). The IMS fault progression and DET1 alarm response are shown in Fig.~\ref{fig:ims}; performance across strategies is summarized in Table~\ref{tab:ims}.
 
 \begin{figure}[htbp]
 \centering
@@ -707,6 +708,7 @@ Longer term extensions include self test capabilities that distinguish sensor fa
 
 The versioned reproducibility package (v1.0.0), including the raw sensor recordings (D0--D2), derived scenarios and features, per-window predictions, baseline OC-SVM model and scaler, available analysis scripts, benchmark outputs, and FNIRSI FNB58 power logs, is archived on Zenodo at \url{https://doi.org/10.5281/zenodo.24989375}. The accompanying README maps the available scripts and archived outputs to the corresponding paper results. The NASA IMS data are third-party and are not redistributed \cite{ims_dataset}. Timing and energy measurements require the Raspberry Pi~5 and FNIRSI FNB58 setup described in Sec.~\ref{sec:hardware}.
 
+\needspace{7\baselineskip}
 \section*{Acknowledgment}
 The authors thank Fundação para a Ciência e Tecnologia (FCT) within the R\&D Unit Project Scope UID/00319/2025, Centro ALGORITMI (ALGORITMI/UM) and the ANIMA Institute for supporting this work.
 
@@ -788,6 +790,11 @@ no. 9, Art. no. e13626, 2024, doi: 10.1111/exsy.13626.
 \bibitem{pedregosa2011sklearn}
 F. Pedregosa \emph{et al.}, ``Scikit-learn: Machine learning in Python,''
 \emph{Journal of Machine Learning Research}, vol. 12, pp. 2825--2830, 2011.
+
+\bibitem{virtanen2020scipy}
+P. Virtanen \emph{et al.}, ``SciPy 1.0: Fundamental algorithms for scientific
+computing in Python,'' \emph{Nature Methods}, vol. 17, no. 3, pp. 261--272,
+2020, doi: 10.1038/s41592-019-0686-2.
 
 \bibitem{scholkopf2001ocsvm}
 B. Sch{\"o}lkopf, J. C. Platt, J. Shawe-Taylor, A. J. Smola, and
